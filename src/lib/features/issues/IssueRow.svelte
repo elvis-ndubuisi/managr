@@ -4,10 +4,11 @@
 	import type { Snippet } from 'svelte';
 	import type { IssueSummary } from '#lib/server/issues.ts';
 	import { issueKey, priorityLabels } from './issue';
-	let { issue, statusSelect, onpreview }: { issue: IssueSummary; statusSelect: Snippet<[IssueSummary]>; onpreview?: () => void } = $props();
+	let { issue, statusSelect, selection, onpreview }: { issue: IssueSummary; statusSelect: Snippet<[IssueSummary]>; selection?: Snippet<[IssueSummary]>; onpreview?: () => void } = $props();
 </script>
 
 <div class="issue-row">
+		{@render selection?.(issue)}
 	<span class="status-control" title={`Change status for ${issueKey(issue)}`}>
 		<StatusMark status={issue.status} />
 		{@render statusSelect(issue)}

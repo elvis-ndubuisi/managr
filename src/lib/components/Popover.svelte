@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronDown from '#lib/components/icons/ChevronDown.svelte';
 	let { label, trigger, children, align = 'start' }: {
 		label: string;
 		trigger?: Snippet;

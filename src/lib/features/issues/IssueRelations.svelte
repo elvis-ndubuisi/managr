@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Plus from '@lucide/svelte/icons/plus';
+	import Plus from '#lib/components/icons/Plus.svelte';
 	import { enhance } from '$app/forms';
 	import { issueKey } from './issue';
 	import { relationLabels } from './relations';

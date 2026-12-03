@@ -4,6 +4,8 @@ import { requireWorkspace } from '#lib/server/workspace.ts';
 import { archiveIssue, getIssue, issueChoices, transferIssue, updateIssue } from '#lib/server/issues.ts';
 import { readIssueInput, readIssueProperty } from '#lib/server/issue-input.ts';
 import { issueFailure, issueVersion } from '#lib/server/issue-actions.ts';
+import { issuePullRequests } from '#lib/server/provider-deliveries.ts';
+import { issueRequests } from '#lib/server/requests.ts';
 import { z } from 'zod';
 import { teamIdSchema } from '#lib/server/teams.ts';
 import { isUuid, parseForm } from '#lib/server/form-input.ts';
@@ -13,11 +15,11 @@ import { addRelation, issueRelationsPage, removeRelation } from '#lib/server/iss
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const { workspace } = await requireWorkspace(locals);
 	if (!isUuid(params.id)) error(404, 'Issue not found.');
-	const [issue, choices, thread, relations] = await Promise.all([
-		getIssue(workspace.id, params.id), issueChoices(workspace.id), getIssueThread(workspace.id, params.id), issueRelationsPage(workspace.id, params.id)
+	const [issue, choices, thread, relations, sources, pullRequests] = await Promise.all([
+		getIssue(workspace.id, params.id), issueChoices(workspace.id), getIssueThread(workspace.id, params.id), issueRelationsPage(workspace.id, params.id), issueRequests(workspace.id, params.id), issuePullRequests(workspace.id, params.id)
 	]);
 	if (!issue) error(404, 'Issue not found.');
-	return { issue, choices, relations, ...thread };
+	return { issue, choices, relations, sources, pullRequests, ...thread };
 };
 
 const transferInput = z.object({ teamId: teamIdSchema, detachProject: z.enum(['true', 'false']).transform((value) => value === 'true') });

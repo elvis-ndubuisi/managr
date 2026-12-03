@@ -11,6 +11,7 @@
 	import IssueComposer from '#lib/features/issues/IssueComposer.svelte';
 	import { setWorkspaceCommands } from '#lib/features/issues/commands.ts';
 	import { newIssueDraft, resetIssueDraft, type ComposerOptions, type IssueComposerState } from '#lib/features/issues/issue-draft.ts';
+	import { readOfflineState, rememberIssue, startOfflineSync } from '#lib/features/sync/local.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -30,7 +31,16 @@
 	let modalOpen = $state(false);
 	let savedIssue = $state('');
 	let ready = $state(false);
-	onMount(() => { ready = true; });
+	onMount(() => {
+		ready = true;
+		return startOfflineSync({ workspaceId: data.workspace.id, memberId: data.member.id }, () => { void invalidateAll(); });
+	});
+	$effect(() => {
+		if (page.route.id !== '/(app)/issues/[id]' || !page.data.issue) return;
+		const identity = { workspaceId: data.workspace.id, memberId: data.member.id };
+		const { issue, comments, activity, relations } = page.data;
+		void readOfflineState().then((state) => state ? rememberIssue(identity, { issue, comments, activity, related: relations.related }) : undefined).catch(() => {});
+	});
 	afterNavigate(({ from }) => { if (from) savedIssue = ''; });
 
 	function openCommands() {
@@ -55,11 +65,13 @@
 		if (document.querySelector('dialog[open]')) return;
 		const scope = page.url.pathname === '/issues' ? page.url.searchParams.get('scope') : null;
 		const project = page.url.pathname.startsWith('/projects/') ? data.issueChoices.projects.find(({ id }) => id === page.params.id) : undefined;
-		const selected = page.url.searchParams.get('team');
+		const issueContext = page.data.filters as { team?: string; cycle?: string } | undefined;
+		const selected = page.url.searchParams.get('team') ?? issueContext?.team ?? (page.route.id === '/(app)/teams/[id]' ? page.params.id : null);
 		const selectedTeam = data.issueChoices.teams.find(({ id }) => id === selected && (!project || project.teamIds.includes(id)));
 		const teamId = selectedTeam?.id ?? project?.leadTeamId ?? data.issueChoices.teams.find(({ isDefault }) => isDefault)?.id;
 		composer.defaults = {
 			teamId: teamId ?? '',
+			cycleId: data.issueChoices.activeCycles.find((cycle) => cycle.id === issueContext?.cycle && cycle.teamId === teamId)?.id ?? '',
 			...(project ? { projectId: project.id } : {}),
 			...(scope === 'mine' ? { assigneeId: data.member.id } : {}),
 			...(scope === 'active' ? { status: 'todo' as const } : {}),
@@ -135,7 +147,7 @@
 <svelte:window onkeydown={keyboard} />
 <a href="#workspace-content" class="skip-link">Skip to content</a>
 <div class="workspace-shell" data-interactive={ready ? '' : undefined}>
-	<WorkspaceNav teams={data.issueChoices.teams.filter((team) => team.isDefault || data.joined.includes(team.id))} workspace={data.workspace.name} member={data.member.name} commands={openCommands} create={() => openCreate()} />
+	<WorkspaceNav admin={data.canAdmin} teams={data.issueChoices.teams.filter((team) => team.isDefault || data.joined.includes(team.id))} workspace={data.workspace.name} member={data.member.name} commands={openCommands} create={() => openCreate()} />
 	<main id="workspace-content" class="workspace-main" tabindex="-1">
 		{@render children()}
 	</main>

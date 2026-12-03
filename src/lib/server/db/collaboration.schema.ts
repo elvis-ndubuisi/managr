@@ -1,8 +1,8 @@
 import { check, foreignKey, index, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { user } from './auth.schema';
-import { issues, workspaces } from './workspace.schema';
-import type { IssueFilters, IssueView } from '#lib/features/issues/issue-view.ts';
+import { issues, teams, workspaces } from './workspace.schema';
+import type { IssueFilters, IssueView, ViewVisibility } from '#lib/features/issues/issue-view.ts';
 
 export const issueComments = pgTable('issue_comments', {
 	id: uuid().defaultRandom().primaryKey(),
@@ -56,8 +56,12 @@ export const issueViews = pgTable('issue_views', {
 	ownerId: text('owner_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
 	title: text().notNull(),
 	view: text().$type<IssueView>().notNull(),
-	filters: jsonb().$type<IssueFilters>().notNull()
+	filters: jsonb().$type<IssueFilters>().notNull(),
+	visibility: text().$type<ViewVisibility>().notNull().default('personal'),
+	teamId: uuid('team_id')
 }, (table) => [
 	unique('issue_views_owner_title_unique').on(table.workspaceId, table.ownerId, table.title),
+	foreignKey({ name: 'issue_views_team_in_workspace', columns: [table.workspaceId, table.teamId], foreignColumns: [teams.workspaceId, teams.id] }),
+	check('issue_views_visibility_scope', sql`(${table.visibility} = 'team' and ${table.teamId} is not null) or (${table.visibility} in ('personal', 'workspace') and ${table.teamId} is null)`),
 	check('issue_views_valid_view', sql`${table.view} in ('list', 'board')`)
 ]);

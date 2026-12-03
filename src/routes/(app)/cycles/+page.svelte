@@ -40,9 +40,16 @@
 	</section>
 	{#each data.history as cycle (cycle.id)}
 		{@const entries = data.entries.filter((entry) => entry.cycleId === cycle.id)}
+		{@const report = data.reports.find(({ cycleId }) => cycleId === cycle.id)}
 		<article class="surface milestone" aria-label={`Cycle ${cycle.number}`}>
-			<div class="milestone-heading"><div><h2>Cycle {cycle.number}</h2><p class="muted">{date.format(cycle.startsAt)} – {date.format(cycle.endsAt)}</p></div><span class="tag">{cycle.closedAt ? 'Closed' : 'Active'}</span></div>
+			<div class="milestone-heading"><div><h2><a href={`/issues?team=${data.team.id}&cycle=${cycle.id}`}>Cycle {cycle.number}</a></h2><p class="muted">{date.format(cycle.startsAt)} – {date.format(cycle.endsAt)}</p></div><span class="tag">{cycle.closedAt ? 'Closed' : 'Active'}</span></div>
 			<Progress title={`Cycle ${cycle.number}`} total={entries.length} completed={entries.filter(({ status }) => status === 'done').length} />
+			{#if report}
+				<p class="muted">At close · {report.completed} completed · {report.rolledOver} rolled over</p>
+				<p class="muted">Estimate points · {report.completedEstimate} completed · {report.rolledOverEstimate} rolled over</p>
+			{:else if cycle.closedAt}
+				<p class="muted">Closed before cycle reporting began.</p>
+			{/if}
 			{#each entries as issue (issue.id)}
 				<IssueLink {issue} />
 			{:else}<p class="muted">No issues in this cycle.</p>{/each}

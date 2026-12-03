@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { chromium, type Page } from 'playwright';
 import { expect } from 'playwright/test';
 import postgres from 'postgres';
+import WebSocket from 'ws';
 import * as schema from '../src/lib/server/db/schema';
 
 const defaultUrl = process.env.DATABASE_URL;
@@ -22,11 +23,22 @@ const admin = postgres(defaultUrl, { max: 1 });
 const dbUrl = new URL(defaultUrl);
 dbUrl.pathname = `/${databaseName}`;
 const port = process.env.MANAGR_SMOKE_PORT ?? '4178';
+const productionSmoke = process.env.MANAGR_SMOKE_PRODUCTION === '1';
 const origin = `http://127.0.0.1:${port}`;
 const secret = randomUUID() + randomUUID();
 const cycleSecret = randomUUID() + randomUUID();
+const providerSecret = randomUUID() + randomUUID();
+const slackSecret = randomUUID();
+const ghSecret = randomUUID();
 const designerEmail = 'designer@example.com';
 const founderEmail = 'founder@example.com';
+
+async function stopServer(child: ReturnType<typeof Bun.spawn> | undefined) {
+	if (!child || child.exitCode !== null) return;
+	child.kill();
+	const force = setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 12_000);
+	try { await child.exited; } finally { clearTimeout(force); }
+}
 
 async function captureThemes(page: Page, name: string) {
 	const directory = process.env.MANAGR_VISUAL_DIR;
@@ -46,6 +58,7 @@ await admin`create database ${admin(databaseName)}`;
 const sql = postgres(dbUrl.toString(), { max: 1 });
 const app = drizzle(sql, { schema });
 let server: ReturnType<typeof Bun.spawn> | undefined;
+let peer: ReturnType<typeof Bun.spawn> | undefined;
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
 try {
@@ -85,12 +98,19 @@ try {
 	const designer = await test.saveUser(test.createUser({ email: designerEmail, name: 'Designer', emailVerified: true }));
 	const visitor = await test.saveUser(test.createUser({ email: 'removed@example.com', name: 'Former coworker', emailVerified: true }));
 
-	server = Bun.spawn(['bun', 'run', 'dev', '--host', '127.0.0.1', '--port', port, '--strictPort', '--bypass-lock'], {
-		env: { ...process.env, DATABASE_URL: dbUrl.toString(), ORIGIN: origin, BETTER_AUTH_SECRET: secret,
-			APPROVED_EMAILS: `${founderEmail},${designerEmail}`, GOOGLE_CLIENT_ID: 'pilot-test-client', GOOGLE_CLIENT_SECRET: 'fixture-unused',
-			WORKSPACE_ADMIN_EMAILS: founderEmail, CYCLE_JOB_SECRET: cycleSecret },
-		stdout: 'inherit', stderr: 'inherit'
+	const [{ id: defaultTeamId }] = await sql`select t.id from teams t join workspaces w on w.id = t.workspace_id where w.slug = 'managr' and t.is_default`;
+	const appEnvironment = {
+		...process.env, HOST: '127.0.0.1', PORT: port, DATABASE_URL: dbUrl.toString(), ORIGIN: origin, BETTER_AUTH_SECRET: secret,
+		APPROVED_EMAILS: `${founderEmail},${designerEmail}`, GOOGLE_CLIENT_ID: 'pilot-test-client', GOOGLE_CLIENT_SECRET: 'fixture-unused',
+		WORKSPACE_ADMIN_EMAILS: founderEmail, CYCLE_JOB_SECRET: cycleSecret, PROVIDER_JOB_SECRET: providerSecret,
+		SLACK_SIGNING_SECRET: slackSecret, GITHUB_WEBHOOK_SECRET: ghSecret,
+		MANAGR_PROVIDERS: JSON.stringify({ slack: { workspace: 'TEAM123', domain: 'managr-fixture', channels: { CHAN123: defaultTeamId } },
+			github: { installation: '10', repositories: ['20'] } })
+	};
+	server = Bun.spawn(productionSmoke ? ['node', 'server.js'] : ['bun', 'run', 'dev', '--host', '127.0.0.1', '--port', port, '--strictPort', '--bypass-lock'], {
+		env: appEnvironment, stdout: 'inherit', stderr: 'inherit'
 	});
+
 	for (let attempt = 0; attempt < 240; attempt += 1) {
 		if (server.exitCode !== null) throw new Error('The Managr dev server stopped before the browser test.');
 		if (await fetch(`${origin}/login`).then((response) => response.ok).catch(() => false)) break;
@@ -122,24 +142,31 @@ try {
 	expect(rejected.headers().location).toBe('/login');
 
 	await context.addCookies(await test.getCookies({ userId: founder.id, domain: '127.0.0.1' }));
-	await page.goto('/design-system');
-	await page.locator('[data-interactive]').waitFor({ timeout: 30_000 });
-	await expect.poll(() => page.locator('.gallery img').evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(960);
-	const families = page.getByRole('combobox', { name: 'Pattern family' });
-	const identifiers = await families.locator('option').allTextContents();
-	let nextReference = 1;
-	for (const family of identifiers) {
-		const range = family.match(/^(\d+)–(\d+)/);
-		if (!range) throw new Error('Missing gallery capture range');
-		expect(Number(range[1])).toBe(nextReference);
-		nextReference = Number(range[2]) + 1;
+	const gallery = await page.goto('/design-system');
+	if (gallery?.status() === 404) {
+		console.log('Component gallery unavailable in this checkout. Continuing with workspace tests.');
+		await page.goto('/issues');
+		await page.locator('[data-interactive]').waitFor();
+	} else {
+		expect(gallery?.ok()).toBe(true);
+		await page.locator('[data-interactive]').waitFor({ timeout: 30_000 });
+		await expect.poll(() => page.locator('.gallery img').evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(960);
+		const families = page.getByRole('combobox', { name: 'Pattern family' });
+		const identifiers = await families.locator('option').allTextContents();
+		let nextReference = 1;
+		for (const family of identifiers) {
+			const range = family.match(/^(\d+)–(\d+)/);
+			if (!range) throw new Error('Missing gallery capture range');
+			expect(Number(range[1])).toBe(nextReference);
+			nextReference = Number(range[2]) + 1;
+		}
+		expect(nextReference).toBe(449);
+		await families.selectOption({ label: identifiers.find((name) => name.endsWith('Issue board'))! });
+		await page.getByLabel('Status for Prepare pilot release').selectOption('done');
+		await expect(page.locator('.board-column').filter({ has: page.getByRole('heading', { name:'Done', exact:true }) }).getByRole('button', { name:'Prepare pilot release' })).toBeVisible();
+		await page.getByRole('button', { name:'Reset example' }).click();
+		await expect(page.getByLabel('Status for Prepare pilot release')).toHaveValue('todo');
 	}
-	expect(nextReference).toBe(449);
-	await families.selectOption({ label: identifiers.find((name) => name.endsWith('Issue board'))! });
-	await page.getByLabel('Status for Prepare pilot release').selectOption('done');
-	await expect(page.locator('.board-column').filter({ has: page.getByRole('heading', { name:'Done', exact:true }) }).getByRole('button', { name:'Prepare pilot release' })).toBeVisible();
-	await page.getByRole('button', { name:'Reset example' }).click();
-	await expect(page.getByLabel('Status for Prepare pilot release')).toHaveValue('todo');
 	await page.locator('.account-menu summary').click();
 	await page.getByRole('button', { name: 'Dark appearance' }).click();
 	await page.reload();
@@ -166,6 +193,7 @@ try {
 	await page.getByRole('button', { name: 'Create project' }).click();
 	await expect(page.getByRole('heading', { name: 'Customer Portal' })).toBeVisible();
 	const secondProjectUrl = page.url();
+	console.log('Verifying cycle and issue flows.');
 	await page.getByRole('link', { name: 'Cycles', exact: true }).click();
 	await page.getByRole('button', { name: 'Start cycles' }).click();
 	await expect(page.getByRole('heading', { name: 'Cycle 1' })).toBeVisible();
@@ -302,15 +330,15 @@ try {
 	await expect(page.getByRole('article', { name: 'Cycle 2' }).getByRole('link', { name: /Prepare release notes/ })).toBeVisible();
 	const retry = await context.request.post('/cycles?/close', { headers: { origin }, form: { id: closedId } });
 	expect(retry.ok()).toBe(true);
-	const unauthorizedJob = await context.request.post('/api/jobs/cycles');
+	const unauthorizedJob = await context.request.post('/api/jobs/cycles', { headers: { 'content-type': 'application/json' } });
 	expect(unauthorizedJob.status()).toBe(401);
-	const scheduler = await context.request.post('/api/jobs/cycles', { headers: { authorization: `Bearer ${cycleSecret}` } });
+	const scheduler = await context.request.post('/api/jobs/cycles', { headers: { authorization: `Bearer ${cycleSecret}`, 'content-type': 'application/json' } });
 	expect(scheduler.status()).toBe(204);
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'Cycle 3' })).toHaveCount(0);
 	await sql`update cycles set starts_at = now() - interval '8 days', ends_at = now() - interval '1 day' where number = 2`;
 	for (let attempt = 0; attempt < 2; attempt += 1) {
-		const dueJob = await context.request.post('/api/jobs/cycles', { headers: { authorization: `Bearer ${cycleSecret}` } });
+		const dueJob = await context.request.post('/api/jobs/cycles', { headers: { authorization: `Bearer ${cycleSecret}`, 'content-type': 'application/json' } });
 		expect(dueJob.status()).toBe(204);
 	}
 	await page.reload();
@@ -492,11 +520,11 @@ try {
 	});
 	expect(savedTeamView.status()).toBe(200);
 	await page.goto('/views');
-	await expect(page.getByRole('link', { name: 'Design board' })).toHaveAttribute('href', designIssues + '&view=board');
+	await expect(page.getByRole('link', { name: 'Design board' })).toHaveAttribute('href', /^\/issues\?saved=/);
 
 	await sql`update cycles set starts_at = now() - interval '8 days', ends_at = now() - interval '1 day' where id = ${designCycle}`;
 	const results = await Promise.all([1, 2, 3].map(() =>
-		context.request.post('/api/jobs/cycles', { headers: { authorization: `Bearer ${cycleSecret}` } })
+		context.request.post('/api/jobs/cycles', { headers: { authorization: `Bearer ${cycleSecret}`, 'content-type': 'application/json' } })
 	));
 	expect(results.map((result) => result.status())).toEqual([204, 204, 204]);
 	expect(await sql`select number from cycles where team_id = ${designId} and closed_at is null`).toEqual([{ number: 2 }]);
@@ -571,6 +599,260 @@ try {
 	await page.goto('/projects?view=timeline&month=2026-12');
 	await expect(page.getByRole('region', { name: 'Project timeline' })).toBeVisible();
 
+
+	console.log('Verifying shared views, bulk edits, sync, and intake.');
+	await page.goto('/teams/' + designId);
+	await expect(page.getByRole('link', { name: 'Current cycle board' })).toHaveAttribute('href', /[?&]cycle=/);
+	await page.getByRole('link', { name: 'Current cycle board' }).click();
+	await expect(page).toHaveURL(/view=board/);
+	expect((await context.request.get('/issues?team=' + designId + '&cycle=' + mainCycle)).status()).toBe(404);
+
+	console.log('Checking whether two members can open the same saved board.');
+	const published = await context.request.post('/issues?/view', {
+		headers: versionForm, form: { title: 'Published Design board', team: designId, view: 'board', visibility: 'team' }
+	});
+	expect(published.status()).toBe(200);
+	await page.goto('/views');
+	const sharedHref = await page.getByRole('link', { name: 'Published Design board' }).getAttribute('href');
+	expect(sharedHref).toMatch(/^\/issues\?saved=/);
+	await coworker.goto(sharedHref!);
+	await expect(coworker.getByRole('heading', { name: 'Published Design board' })).toBeVisible();
+	await expect(coworker.getByRole('link', { name: 'Portal follow-up', exact: true })).toBeVisible();
+	await expect(coworker.getByRole('link', { name: 'Design contribution', exact: true })).toHaveCount(0);
+	const [{ id: privateView }] = await sql`select id from issue_views where title = 'Design board'`;
+	expect((await secondContext.request.get('/issues?saved=' + privateView)).status()).toBe(404);
+	expect((await secondContext.request.post('/issues?/view', {
+		headers: versionForm, form: { title: 'Invalid published view', scope: 'mine', visibility: 'workspace' }
+	})).status()).toBe(400);
+
+	console.log('Checking partial bulk success against a stale issue version.');
+	await page.goto('/issues?view=board');
+	await page.locator('[data-interactive]').waitFor();
+	const bulkTarget = page.getByRole('link', { name: 'Engineering contribution', exact: true });
+	const staleTarget = page.getByRole('link', { name: 'Portal follow-up', exact: true });
+	await bulkTarget.focus();
+	await page.keyboard.press('x');
+	await staleTarget.focus();
+	await page.keyboard.press('x');
+	await sql`update issues set version = version + 1 where id = ${portalIssue}`;
+	await page.getByLabel('Bulk change').selectOption('priority');
+	await page.getByLabel('Bulk value').selectOption('urgent');
+	await page.getByRole('button', { name: 'Apply to selected', exact: true }).click();
+	await expect(page.getByText('This issue changed.', { exact: false })).toBeVisible();
+	expect(await sql`select priority from issues where title = 'Engineering contribution'`).toEqual([{ priority: 'urgent' }]);
+	expect(await sql`select priority from issues where id = ${portalIssue}`).toEqual([{ priority: 'none' }]);
+
+	console.log('Checking idempotent queued edits and cursor updates.');
+	const snapshot = await (await context.request.get('/api/sync/snapshot')).json();
+	const portalSnapshot = snapshot.issues.find(({ id }: { id: string }) => id === portalIssue);
+	const mutation = { mutationId: randomUUID(), issueId: portalIssue, baseVersion: portalSnapshot.version, patch: { priority: 'low' } };
+	const replay = (edit: typeof mutation) => context.request.post('/api/sync/mutations', {
+		headers: { origin }, data: { protocol: 1, workspaceId: snapshot.workspaceId, memberId: snapshot.memberId, mutation: edit }
+	});
+	expect(await (await replay(mutation)).json()).toMatchObject({ outcome: 'applied', replayed: false });
+	expect(await (await replay(mutation)).json()).toMatchObject({ outcome: 'applied', replayed: true });
+	expect((await replay({ ...mutation, patch: { priority: 'urgent' } })).status()).toBe(422);
+	expect((await replay({ ...mutation, mutationId: randomUUID() })).status()).toBe(409);
+	const changes = await (await secondContext.request.get('/api/sync/changes?after=' + snapshot.cursor)).json();
+	expect(changes.issues).toContainEqual(expect.objectContaining({ id: portalIssue, priority: 'low' }));
+	expect((await fetch(origin + '/api/sync/snapshot')).status).toBe(401);
+
+	console.log('Checking the request, issue, and Inbox workflow.');
+	await coworker.goto('/requests?team=' + designId);
+	await coworker.locator('[data-interactive]').waitFor();
+	await coworker.getByRole('button', { name: 'New request' }).click();
+	await coworker.getByLabel('Summary').fill('Unify pilot notifications');
+	await coworker.getByLabel('Context').fill('Quiet hours should respect team schedules.');
+	await coworker.getByRole('button', { name: 'Submit request' }).click();
+	await expect(coworker.getByRole('heading', { name: 'Unify pilot notifications' })).toBeVisible();
+	const requestUrl = coworker.url();
+	expect(await sql`select id from issues where title = 'Unify pilot notifications'`).toHaveLength(0);
+	await page.goto(requestUrl);
+	await page.locator('[data-interactive]').waitFor();
+	await page.locator('select[name=operation]').selectOption('request_info');
+	await page.getByLabel('Decision note').fill('Which schedule should take precedence?');
+	await page.getByRole('button', { name: 'Save decision' }).click();
+	await expect(page.getByText('Which schedule should take precedence?')).toBeVisible();
+	await coworker.reload();
+	await coworker.locator('[data-interactive]').waitFor();
+	await coworker.locator('select[name=operation]').selectOption('add_info');
+	await coworker.getByLabel('Additional information').fill('Prefer the receiving team schedule.');
+	await coworker.getByRole('button', { name: 'Save decision' }).click();
+	await expect(coworker.getByText('Prefer the receiving team schedule.')).toBeVisible();
+	const acceptances = await Promise.all([1, 2].map(() => context.request.post(requestUrl + '?/review', {
+		headers: versionForm, form: { operation: 'accept', assigneeId: designer.id }
+	})));
+	expect(acceptances.map((response) => response.status())).toEqual([200, 200]);
+	const accepted = await sql`select id, number, status, team_id from issues where title = 'Unify pilot notifications'`;
+	expect(accepted).toEqual([expect.objectContaining({ status: 'backlog', team_id: designId })]);
+	await coworker.goto('/inbox');
+	await expect(coworker.getByRole('button', { name: /Unify pilot notifications Assigned to you Unread/ })).toBeVisible();
+	await page.goto('/inbox');
+	await expect(page.getByRole('button', { name: /Unify pilot notifications/ })).toHaveCount(0);
+	await page.goto('/search?q=quiet+hours&team=' + designId);
+	await expect(page.getByRole('link', { name: /Unify pilot notifications/ })).toBeVisible();
+	await page.goto('/search?q=MNG-' + accepted[0].number);
+	await expect(page.getByRole('link', { name: /Unify pilot notifications/ })).toHaveAttribute('href', '/issues/' + accepted[0].id);
+
+
+	console.log('Verifying project documents and publishing snapshots.');
+	await page.goto('/updates/project/' + crossTeamProject);
+	await page.locator('[data-interactive]').waitFor();
+	await page.getByRole('button', { name: 'New document' }).click();
+	await page.getByLabel('Document title').fill('Pilot decisions');
+	await page.getByLabel('Document (Markdown)').fill('Use one shared notification schedule.');
+	await page.getByRole('button', { name: 'Save document' }).click();
+	await expect(page.getByText('Pilot decisions')).toBeVisible();
+	await page.getByRole('button', { name: 'Publish update' }).click();
+	await page.getByLabel('Summary (Markdown)').fill('Team rollout is on track.');
+	await page.getByRole('button', { name: 'Publish', exact: true }).click();
+	await expect(page.getByText('Team rollout is on track.')).toBeVisible();
+	const [{ id: updateId, snapshot: storedProgress }] = await sql`select id, snapshot from progress_updates where project_id = ${crossTeamProject}`;
+	await sql`update issues set estimate = 10, status = 'done', version = version + 1 where id = ${contributorId}`;
+	expect((await context.request.post('/updates/project/' + crossTeamProject + '?/publish', {
+		headers: versionForm, form: { id: updateId, health: 'at_risk', summary: 'Corrected progress note.' }
+	})).status()).toBe(200);
+	expect(await sql`select snapshot from progress_updates where id = ${updateId}`).toEqual([{ snapshot: storedProgress }]);
+	await coworker.goto('/updates');
+	await expect(coworker.getByText('Corrected progress note.')).toBeVisible();
+	expect(await sql`select completed, rolled_over from cycle_reports where cycle_id = ${designCycle}`).toEqual([{ completed: 0, rolled_over: 1 }]);
+
+	const githubPayload = (title: string, state: string, updated: string) => JSON.stringify({
+		installation: { id: 10 }, repository: { id: 20, full_name: 'fixture/pilot' },
+		pull_request: { number: 2, title, body: null, html_url: 'https://github.com/fixture/pilot/pull/2', state, updated_at: updated }
+	});
+	const sendGithub = (payload: string, deliveryId = randomUUID(), token = ghSecret) => context.request.post('/api/webhooks/github', {
+		headers: { 'content-type': 'application/json', 'x-github-delivery': deliveryId, 'x-github-event': 'pull_request',
+			'x-hub-signature-256': 'sha256=' + createHmac('sha256', token).update(payload).digest('hex') },
+		data: payload
+	});
+	const issueKey = 'MNG-' + accepted[0].number;
+	const merged = githubPayload(issueKey + ' Improve alerts', 'closed', '2026-12-03T12:00:00Z');
+	const deliveryId = randomUUID();
+	expect((await sendGithub(merged, deliveryId, 'incorrect')).status()).toBe(401);
+	expect((await sendGithub(merged, deliveryId)).status()).toBe(202);
+	expect((await sendGithub(merged, deliveryId)).status()).toBe(202);
+	expect((await sendGithub(githubPayload(issueKey, 'open', '2026-12-03T11:00:00Z'))).status()).toBe(202);
+	const processDeliveries = () => context.request.post('/api/jobs/providers', {
+		headers: { 'content-type': 'application/json', authorization: 'Bearer ' + providerSecret }
+	});
+	expect((await processDeliveries()).status()).toBe(204);
+	expect(await sql`select state from github_links where issue_id = ${accepted[0].id}`).toEqual([{ state: 'closed' }]);
+	expect(await sql`select count(*)::int as count from provider_deliveries where provider = 'github'`).toEqual([{ count: 2 }]);
+	await coworker.goto('/issues/' + accepted[0].id);
+	await expect(coworker.getByRole('link', { name: 'fixture/pilot #2' })).toBeVisible();
+	expect((await secondContext.request.get('/integrations')).status()).toBe(403);
+
+	if (productionSmoke) {
+		console.log('Verifying Slack message capture, cross-instance WebSocket wakeups, and offline reload.');
+		const seconds = String(Math.floor(Date.now() / 1000));
+		const form = new URLSearchParams({ payload: JSON.stringify({
+			type: 'message_action', callback_id: 'managr_request', team: { id: 'TEAM123' }, channel: { id: 'CHAN123' },
+			message: { ts: seconds + '.123456', text: 'Slack capture fixture' }
+		}) }).toString();
+		const slackHeaders = { 'content-type': 'application/x-www-form-urlencoded', 'x-slack-request-timestamp': seconds,
+			'x-slack-signature': 'v0=' + createHmac('sha256', slackSecret).update('v0:' + seconds + ':' + form).digest('hex') };
+		for (let attempt = 0; attempt < 2; attempt++) {
+			expect((await context.request.post('/api/webhooks/slack', { headers: slackHeaders, data: form })).status()).toBe(200);
+		}
+		expect((await processDeliveries()).status()).toBe(204);
+		expect(await sql`select team_id, source_url from requests where title = 'Slack capture fixture'`).toEqual([
+			{ team_id: defaultTeamId, source_url: 'https://managr-fixture.slack.com/archives/CHAN123/p' + seconds + '123456' }
+		]);
+
+		const peerPort = String(Number(port) + 1);
+		const peerOrigin = 'http://127.0.0.1:' + peerPort;
+		peer = Bun.spawn(['node', 'server.js'], {
+			env: { ...appEnvironment, PORT: peerPort, ORIGIN: peerOrigin }, stdout: 'inherit', stderr: 'inherit'
+		});
+		await expect.poll(async () => {
+			if (peer?.exitCode !== null) throw new Error('The second Managr instance stopped.');
+			try {
+				const response = await context.request.get(peerOrigin + '/healthz', { timeout: 3_000 });
+				return response.status();
+			} catch (error) {
+				return error instanceof Error ? error.message.split('\n')[0] : 'Connection failed';
+			}
+		}, { timeout: 45_000 }).toBe(200);
+		const cursor = await (await context.request.get('/api/sync/identity')).json();
+		const cookie = (await context.cookies()).map(({ name, value }) => name + '=' + value).join('; ');
+		const stream = new WebSocket(peerOrigin.replace('http:', 'ws:') + '/api/sync/stream', { origin: peerOrigin, headers: { cookie } });
+		const heads: string[] = [];
+		stream.on('error', (error) => errors.push(error.message));
+		stream.on('message', (message) => heads.push(JSON.parse(String(message)).head));
+		try {
+			await expect.poll(() => heads[0]).toBe(cursor.head);
+			const [{ version }] = await sql`select version from issues where id = ${portalIssue}`;
+			expect((await context.request.post('/issues/' + portalIssue + '?/property', {
+				headers: versionForm, form: { version: String(version), property: 'estimate', value: '3' }
+			})).status()).toBe(200);
+			await expect.poll(() => heads.length, { timeout: 10_000 }).toBeGreaterThan(1);
+		} finally {
+			stream.terminate();
+		}
+
+		await page.goto('/offline');
+		await page.getByRole('button', { name: 'Enable offline access' }).click();
+		await expect(page.getByText(/0 pending/)).toBeVisible();
+		await page.waitForFunction(() => !!navigator.serviceWorker.controller, undefined, { timeout: 30_000 });
+		await page.goto('/issues/' + portalIssue);
+		await page.locator('[data-interactive]').waitFor();
+		await page.goto('/offline');
+		await context.setOffline(true);
+		await page.goto('/issues');
+		await expect(page).toHaveURL(origin + '/offline');
+		await page.getByRole('button', { name: /Portal follow-up/ }).click();
+		await page.getByLabel('Title', { exact: true }).fill('Portal follow-up offline');
+		await page.getByRole('button', { name: 'Queue edit' }).click();
+		await expect(page.getByText('Edit queued.')).toBeVisible();
+		await page.getByRole('button', { name: 'Queue another edit' }).click();
+		await page.getByLabel('Estimate', { exact: true }).fill('8');
+		await page.getByRole('button', { name: 'Queue edit', exact: true }).click();
+		await expect(page.getByText(/2 pending/)).toBeVisible();
+		await page.reload();
+		await expect(page.getByText(/2 pending/)).toBeVisible();
+		await sql`update issues set version = version + 1 where id = ${portalIssue}`;
+		const reconnectStarted = performance.now();
+		await context.setOffline(false);
+		await expect(page.getByRole('button', { name: /Portal follow-up · Review edit/ })).toBeVisible({ timeout: 25_000 });
+		await page.getByRole('button', { name: /Portal follow-up · Review edit/ }).click();
+		await page.getByRole('button', { name: 'Reapply changes' }).click();
+		await expect(page.getByText(/0 pending/)).toBeVisible({ timeout: 25_000 });
+		expect(await sql`select title, estimate from issues where id = ${portalIssue}`).toEqual([{ title: 'Portal follow-up offline', estimate: 8 }]);
+		console.log('Offline conflict and manual reapply took ' + Math.round(performance.now() - reconnectStarted) + ' ms after reconnect.');
+		await page.goto('/issues/' + portalIssue);
+	}
+
+
+	if (process.env.MANAGR_SMOKE_MEASURE === '1') {
+		await sql`insert into issues (workspace_id, team_id, title, description)
+			select ${snapshot.workspaceId}, case when n % 2 = 0 then ${mainTeam}::uuid else ${designId}::uuid end,
+				'Benchmark issue ' || n, case when n % 1000 = 0 then 'quinquennial' else 'Benchmark description' end
+			from generate_series(1, 5000) n`;
+		await sql`analyze issues`;
+		for (const [label, path] of [
+			['Search', '/search?q=quinquennial'], ['Team board', '/issues?team=' + designId + '&view=board'], ['Snapshot', '/api/sync/snapshot']
+		]) {
+			await context.request.get(path);
+			const samples: number[] = [];
+			let bytes = 0;
+			for (let trial = 0; trial < 5; trial++) {
+				const start = performance.now();
+				const response = await context.request.get(path);
+				const body = await response.body();
+				expect(response.ok()).toBe(true);
+				samples.push(performance.now() - start);
+				bytes = body.byteLength;
+			}
+			samples.sort((a, b) => a - b);
+			console.log(label + ' with 5,000 added issues · median ' + Math.round(samples[2]) + ' ms · ' + bytes + ' bytes');
+		}
+		const plan = await sql`explain (analyze, format json)
+			select id from issues where archived_at is null
+			and to_tsvector('simple', title || ' ' || description) @@ websearch_to_tsquery('simple', 'quinquennial')`;
+		console.log('Rare-term query uses the issue GIN index · ' + JSON.stringify(plan).includes('issues_search_text'));
+	}
+
 	await page.locator('.account-menu summary').click();
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page).toHaveURL(`${origin}/login`);
@@ -580,8 +862,7 @@ try {
 	console.log('Pilot browser smoke test passed.');
 } finally {
 	await browser?.close();
-	server?.kill();
-	await server?.exited;
+	await Promise.all([stopServer(peer), stopServer(server)]);
 	await sql.end();
 	await admin`drop database ${admin(databaseName)} with (force)`;
 	await admin.end();

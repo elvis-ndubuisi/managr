@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from './db';
+import { db, type DatabaseReader } from './db';
 import { issueActivity, issueRelations, issues } from './db/schema';
 import { field, InvalidInput, parseForm, parseInput } from './form-input';
 import { relationLabels, type RelationDirection } from '#lib/features/issues/relations.ts';
@@ -12,11 +12,11 @@ const relationSchema = z.object({
 });
 const relationIdSchema = z.guid('Select a relationship to remove.');
 
-export async function issueRelationsPage(workspaceId: string, issueId: string) {
+export async function issueRelationsPage(workspaceId: string, issueId: string, reader: DatabaseReader = db) {
 	const [links, choices] = await Promise.all([
-		db.select().from(issueRelations).where(and(eq(issueRelations.workspaceId, workspaceId),
+		reader.select().from(issueRelations).where(and(eq(issueRelations.workspaceId, workspaceId),
 			or(eq(issueRelations.sourceId, issueId), eq(issueRelations.targetId, issueId)))),
-		db.select({ id: issues.id, number: issues.number, title: issues.title, archivedAt: issues.archivedAt }).from(issues)
+		reader.select({ id: issues.id, number: issues.number, title: issues.title, archivedAt: issues.archivedAt }).from(issues)
 			.where(and(eq(issues.workspaceId, workspaceId), ne(issues.id, issueId))).orderBy(asc(issues.number))
 	]);
 	const issuesById = new Map(choices.map((issue) => [issue.id, issue]));

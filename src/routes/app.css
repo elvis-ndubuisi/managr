@@ -1565,3 +1565,31 @@ dialog[aria-labelledby="commands-title"] .modal-header h2 { font-size: 14px; fon
 @media (max-width: 620px) {
   .initiative-summary { grid-template-columns: 1fr; }
 }
+
+.team-home { display: grid; gap: 10px; }
+.team-home h2 { margin-bottom: 8px; }
+.issue-bulk { padding: 8px 12px; border-block: 1px solid var(--line); font-size: 13px; }
+.issue-selector { flex: none; width: 16px; height: 16px; accent-color: var(--accent); }
+
+.offline-workspace { width: min(100% - 2rem, 64rem); margin: 2rem auto; }
+.offline-workspace header, .offline-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: 1rem; }
+.offline-workspace header { justify-content: space-between; }
+.offline-editor { padding: 1rem; border: 1px solid var(--line); border-radius: 8px; margin-block: 1rem; }
+.offline-form { display: grid; gap: .75rem; margin-block: .75rem; }
+.offline-form label { display: grid; gap: .25rem; }
+.offline-form button { justify-self: start; }
+.offline-issue-list { list-style: none; margin: 0; padding: 0; }
+.offline-issue-list li { margin-block: .35rem; }
+.offline-issue-list .button { width: 100%; justify-content: start; text-align: left; height: auto; min-height: 2rem; }
+.offline-board { display: grid; grid-template-columns: repeat(5, minmax(10rem, 1fr)); overflow: auto; gap: .75rem; }
+
+.workflow-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .7rem .5rem; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; text-align: left; }
+a.workflow-row:hover, button.workflow-row:hover { background: var(--hover); }
+.workflow-row.unread { font-weight: 600; }
+.workflow-form { display: grid; gap: .6rem; max-width: 34rem; margin-block: 1.1rem; }
+.workflow-form label, .workflow-filters label { display: grid; gap: .25rem; }
+.workflow-form button { justify-self: start; }
+.workflow-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: 1rem; }
+.workflow-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-update { display: grid; gap: .5rem; }
+details.workflow-update > summary { cursor: pointer; }

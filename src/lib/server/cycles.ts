@@ -1,10 +1,9 @@
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from './db';
-import { cycles, cycleSchedules, issueActivity, issues } from './db/schema';
+import { db, type Transaction } from './db';
+import { cycleReports, cycles, cycleSchedules, issueActivity, issues } from './db/schema';
 import { InvalidInput, parseInput } from './form-input';
 
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const dayMs = 86_400_000;
 const cadenceSchema = z.literal([7, 14, 21, 28], 'Choose a cycle duration between one and four weeks.');
 
@@ -42,15 +41,25 @@ export async function advanceCycles(workspaceId: string, teamId: string, close?:
 		while (cycle.endsAt <= now || close?.cycleId === cycle.id) {
 			const earlyClose = close?.cycleId === cycle.id && cycle.endsAt > now;
 			const boundary = earlyClose ? new Date(Math.max(now.getTime(), cycle.startsAt.getTime() + 1)) : cycle.endsAt;
+			const eligible = and(eq(issues.workspaceId, workspaceId), eq(issues.teamId, teamId), eq(issues.cycleId, cycle.id), isNull(issues.archivedAt));
+			const closingIssues = await transaction.select({ status: issues.status, estimate: issues.estimate }).from(issues)
+				.where(eligible).orderBy(issues.id).for('update');
+			const completed = closingIssues.filter(({ status }) => status === 'done');
+			const carried = closingIssues.filter(({ status }) => status !== 'done');
+			await transaction.insert(cycleReports).values({
+				cycleId: cycle.id, workspaceId, teamId, completed: completed.length, rolledOver: carried.length,
+				completedEstimate: completed.reduce((sum, issue) => sum + (issue.estimate ?? 0), 0),
+				rolledOverEstimate: carried.reduce((sum, issue) => sum + (issue.estimate ?? 0), 0)
+			});
 			await transaction.update(cycles).set({ endsAt: boundary, closedAt: boundary }).where(eq(cycles.id, cycle.id));
 			const [next] = await transaction.insert(cycles).values({
 				workspaceId, teamId, number: cycle.number + 1, startsAt: boundary, endsAt: new Date(boundary.getTime() + schedule.cadenceDays * dayMs)
 			}).returning();
-			const carried = await transaction.update(issues).set({ cycleId: next.id, version: sql`${issues.version} + 1`, updatedAt: now })
-				.where(and(eq(issues.workspaceId, workspaceId), eq(issues.teamId, teamId), eq(issues.cycleId, cycle.id), isNull(issues.archivedAt), ne(issues.status, 'done')))
+			const moved = await transaction.update(issues).set({ cycleId: next.id, version: sql`${issues.version} + 1`, updatedAt: now })
+				.where(and(eligible, ne(issues.status, 'done')))
 				.returning({ id: issues.id });
-			if (carried.length) {
-				await transaction.insert(issueActivity).values(carried.map(({ id }) => ({
+			if (moved.length) {
+				await transaction.insert(issueActivity).values(moved.map(({ id }) => ({
 					workspaceId, issueId: id, actorId: close?.memberId, changes: [{ field: 'Cycle', from: String(cycle.number), to: String(next.number) }]
 				})));
 			}
@@ -61,13 +70,14 @@ export async function advanceCycles(workspaceId: string, teamId: string, close?:
 
 export async function cycleOverview(workspaceId: string, teamId: string) {
 	await advanceCycles(workspaceId, teamId);
-	const [history, entries, [schedule]] = await Promise.all([
+	const [history, entries, [schedule], reports] = await Promise.all([
 		db.select().from(cycles).where(and(eq(cycles.workspaceId, workspaceId), eq(cycles.teamId, teamId))).orderBy(desc(cycles.number)),
 		db.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status, cycleId: issues.cycleId }).from(issues)
 			.where(and(eq(issues.workspaceId, workspaceId), eq(issues.teamId, teamId), isNull(issues.archivedAt))).orderBy(desc(issues.number)),
-		db.select().from(cycleSchedules).where(and(eq(cycleSchedules.workspaceId, workspaceId), eq(cycleSchedules.teamId, teamId)))
+		db.select().from(cycleSchedules).where(and(eq(cycleSchedules.workspaceId, workspaceId), eq(cycleSchedules.teamId, teamId))),
+		db.select().from(cycleReports).where(and(eq(cycleReports.workspaceId, workspaceId), eq(cycleReports.teamId, teamId)))
 	]);
-	return { history, entries, cadenceDays: schedule?.cadenceDays ?? 14 };
+	return { history, entries, reports, cadenceDays: schedule?.cadenceDays ?? 14 };
 }
 
 

@@ -1,36 +1,42 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
-	import Bookmark from '@lucide/svelte/icons/bookmark';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Search from '@lucide/svelte/icons/search';
-	import UsersRound from '@lucide/svelte/icons/users-round';
-	import Map from '@lucide/svelte/icons/map';
+	import Bookmark from '#lib/components/icons/Bookmark.svelte';
+	import ChevronDown from '#lib/components/icons/ChevronDown.svelte';
+	import Search1 from '#lib/components/icons/Search1.svelte';
+	import Users from '#lib/components/icons/Users.svelte';
+	import Map from '#lib/components/icons/Map.svelte';
 	import type { Team } from '#lib/server/teams.ts';
-	import Folder from '@lucide/svelte/icons/folder';
-	import List from '@lucide/svelte/icons/list';
-	import Menu from '@lucide/svelte/icons/menu';
-	import Repeat2 from '@lucide/svelte/icons/repeat-2';
-	import SquarePen from '@lucide/svelte/icons/square-pen';
-	import UserRound from '@lucide/svelte/icons/user-round';
+	import Box from '#lib/components/icons/Box.svelte';
+	import ViewList from '#lib/components/icons/ViewList.svelte';
+	import Hamburger from '#lib/components/icons/Hamburger.svelte';
+	import Recycle from '#lib/components/icons/Recycle.svelte';
+	import Edit from '#lib/components/icons/Edit.svelte';
+	import UserCircle from '#lib/components/icons/UserCircle.svelte';
 	import { onMount } from 'svelte';
+	import Inbox from '@lucide/svelte/icons/inbox';
+	import Newspaper from '@lucide/svelte/icons/newspaper';
 	import IconButton from './IconButton.svelte';
 	import MemberAvatar from './MemberAvatar.svelte';
-	let { workspace, member, commands, create, teams = [] }: { workspace: string; member: string; commands: () => void; create: () => void; teams?: Team[] } = $props();
+	let { workspace, member, commands, create, admin = false, teams = [] }: { workspace: string; member: string; commands: () => void; create: () => void; admin?: boolean; teams?: Team[] } = $props();
 	let dark = $state(false);
 	let expanded = $state(false);
 	let account: HTMLDetailsElement;
 	const groups = [
 		{ label: 'Personal', links: [
-			{ label: 'My Issues', href: '/issues?scope=mine', icon: UserRound }
+			{ label: 'Inbox', href: '/inbox', icon: Inbox },
+			{ label: 'My Issues', href: '/issues?scope=mine', icon: UserCircle }
 		] },
 		{ label: 'Workspace', links: [
-			{ label: 'All Issues', href: '/issues', icon: List },
-			{ label: 'Projects', href: '/projects', icon: Folder },
+			{ label: 'All Issues', href: '/issues', icon: ViewList },
+			{ label: 'Search', href: '/search', icon: Search1 },
+			{ label: 'Triage', href: '/requests', icon: Inbox },
+			{ label: 'Projects', href: '/projects', icon: Box },
 			{ label: 'Roadmap', href: '/roadmap', icon: Map },
-			{ label: 'Teams', href: '/teams', icon: UsersRound },
+			{ label: 'Updates', href: '/updates', icon: Newspaper },
+			{ label: 'Teams', href: '/teams', icon: Users },
 			{ label: 'Saved Views', href: '/views', icon: Bookmark },
-			{ label: 'Cycles', href: '/cycles', icon: Repeat2 }
+			{ label: 'Cycles', href: '/cycles', icon: Recycle }
 		] }
 	];
 	onMount(() => { dark = document.documentElement.dataset.theme === 'dark'; });
@@ -60,9 +66,9 @@
 	<div class="workspace-heading">
 		<a class="workspace-brand" href="/issues"><span class="brand-mark">M</span><span>{workspace}</span></a>
 		<div class="nav-tools">
-			<IconButton label="Commands" aria-keyshortcuts="Meta+K Control+K" onclick={commands}><Search size={16} aria-hidden="true" /></IconButton>
-			<IconButton class="nav-compose" label="New issue" aria-keyshortcuts="C" onclick={create}><SquarePen size={16} aria-hidden="true" /></IconButton>
-			<IconButton class="nav-toggle" label="Workspace navigation" aria-expanded={expanded} aria-controls="workspace-navigation" onclick={() => (expanded = !expanded)}><Menu size={17} aria-hidden="true" /></IconButton>
+			<IconButton label="Commands" aria-keyshortcuts="Meta+K Control+K" onclick={commands}><Search1 size={16} aria-hidden="true" /></IconButton>
+			<IconButton class="nav-compose" label="New issue" aria-keyshortcuts="C" onclick={create}><Edit size={16} aria-hidden="true" /></IconButton>
+			<IconButton class="nav-toggle" label="Workspace navigation" aria-expanded={expanded} aria-controls="workspace-navigation" onclick={() => (expanded = !expanded)}><Hamburger size={17} aria-hidden="true" /></IconButton>
 		</div>
 	</div>
 	<div id="workspace-navigation" class="nav-content">
@@ -81,8 +87,8 @@
 				<section class="nav-group" aria-label="Your teams">
 					<small>Your teams</small>
 					{#each teams as team (team.id)}
-						<a href={`/issues?team=${team.id}`} aria-current={page.url.pathname === '/issues' && page.url.searchParams.get('team') === team.id && page.url.searchParams.get('scope') !== 'mine' ? 'page' : undefined}>
-							<UsersRound size={15} aria-hidden="true" />{team.name}
+						<a href={`/teams/${team.id}`} aria-current={page.url.pathname === `/teams/${team.id}` ? 'page' : undefined}>
+							<Users size={15} aria-hidden="true" />{team.name}
 						</a>
 					{/each}
 				</section>
@@ -90,7 +96,7 @@
 		</nav>
 		<details class="account-menu" bind:this={account}>
 			<summary><MemberAvatar name={member} /><span>{member}</span><ChevronDown size={14} aria-hidden="true" /></summary>
-			<div><button aria-pressed={dark} onclick={toggleTheme}>Dark appearance</button><a href="/design-system">Component gallery</a><form method="POST" action="/logout"><button>Sign out</button></form></div>
+			<div><button aria-pressed={dark} onclick={toggleTheme}>Dark appearance</button><a href="/offline">Offline workspace</a>{#if admin}<a href="/integrations">Integration deliveries</a>{/if}<a href="/design-system">Component gallery</a><form method="POST" action="/logout"><button>Sign out</button></form></div>
 		</details>
 	</div>
 </aside>

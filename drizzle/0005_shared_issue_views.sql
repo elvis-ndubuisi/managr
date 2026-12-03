@@ -1,0 +1,4 @@
+ALTER TABLE "issue_views" ADD COLUMN "visibility" text DEFAULT 'personal' NOT NULL;--> statement-breakpoint
+ALTER TABLE "issue_views" ADD COLUMN "team_id" uuid;--> statement-breakpoint
+ALTER TABLE "issue_views" ADD CONSTRAINT "issue_views_team_in_workspace" FOREIGN KEY ("workspace_id","team_id") REFERENCES "public"."teams"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "issue_views" ADD CONSTRAINT "issue_views_visibility_scope" CHECK (("issue_views"."visibility" = 'team' and "issue_views"."team_id" is not null) or ("issue_views"."visibility" in ('personal', 'workspace') and "issue_views"."team_id" is null));

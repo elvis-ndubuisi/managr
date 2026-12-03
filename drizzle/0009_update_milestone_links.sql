@@ -1,0 +1,4 @@
+ALTER TABLE "progress_updates" ADD COLUMN "milestone_project_id" uuid;--> statement-breakpoint
+ALTER TABLE "progress_updates" ADD COLUMN "milestone_id" uuid;--> statement-breakpoint
+ALTER TABLE "progress_updates" ADD CONSTRAINT "progress_updates_milestone_in_workspace" FOREIGN KEY ("workspace_id","milestone_project_id","milestone_id") REFERENCES "public"."milestones"("workspace_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "progress_updates" ADD CONSTRAINT "progress_updates_milestone_scope" CHECK (("progress_updates"."milestone_id" is null) = ("progress_updates"."milestone_project_id" is null));

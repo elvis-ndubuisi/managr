@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Inbox from '@lucide/svelte/icons/inbox';
+	import Inbox from '#lib/components/icons/Inbox.svelte';
 	import type { Snippet } from 'svelte';
 	let { title, description, children }: { title: string; description?: string; children?: Snippet } = $props();
 </script>

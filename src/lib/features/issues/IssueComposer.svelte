@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Check from '@lucide/svelte/icons/check';
-	import Pencil from '@lucide/svelte/icons/pencil';
-	import Plus from '@lucide/svelte/icons/plus';
-	import X from '@lucide/svelte/icons/x';
+	import Check from '#lib/components/icons/Check.svelte';
+	import Edit1 from '#lib/components/icons/Edit1.svelte';
+	import Plus from '#lib/components/icons/Plus.svelte';
+	import Close from '#lib/components/icons/Close.svelte';
 	import { tick } from 'svelte';
 	import FormFeedback from '#lib/components/FormFeedback.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
@@ -86,15 +86,15 @@
 						<div class="child-heading">
 							<h4>Sub-issue {index + 1}</h4>
 							<IconButton label="Finish editing sub-issue" onclick={finishChild}><Check size={16} aria-hidden="true" /></IconButton>
-							<IconButton label={`Remove sub-issue ${index + 1}`} onclick={() => { composer.children.splice(index, 1); composer.editingChild = null; }}><X size={16} aria-hidden="true" /></IconButton>
+							<IconButton label={`Remove sub-issue ${index + 1}`} onclick={() => { composer.children.splice(index, 1); composer.editingChild = null; }}><Close size={16} aria-hidden="true" /></IconButton>
 						</div>
 						<IssueFields bind:draft={child.draft} {choices} prefix="child-" compact allowTeam />
 					</section>
 				{:else}
 					<div class="child-heading">
 						<span>{child.draft.title || 'Untitled sub-issue'}</span>
-						<IconButton label={`Edit sub-issue ${index + 1}`} data-child-key={child.key} onclick={() => editChild(child.key)}><Pencil size={14} aria-hidden="true" /></IconButton>
-						<IconButton label={`Remove sub-issue ${index + 1}`} onclick={() => composer.children.splice(index, 1)}><X size={16} aria-hidden="true" /></IconButton>
+						<IconButton label={`Edit sub-issue ${index + 1}`} data-child-key={child.key} onclick={() => editChild(child.key)}><Edit1 size={14} aria-hidden="true" /></IconButton>
+						<IconButton label={`Remove sub-issue ${index + 1}`} onclick={() => composer.children.splice(index, 1)}><Close size={16} aria-hidden="true" /></IconButton>
 					</div>
 				{/if}
 			{/each}

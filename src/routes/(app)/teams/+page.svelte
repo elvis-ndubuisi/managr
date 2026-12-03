@@ -29,7 +29,7 @@
 						<div class="view-actions"><button class="button primary">Save name</button><button class="button secondary" type="button" onclick={() => (editing = undefined)}>Cancel</button></div>
 					</form>
 				{:else}
-					<div class="team-heading"><h2>{team.name}</h2>{#if team.isDefault}<span class="tag">Default team</span>{/if}</div>
+					<div class="team-heading"><h2><a href={`/teams/${team.id}`}>{team.name}</a></h2>{#if team.isDefault}<span class="tag">Default team</span>{/if}</div>
 					<div class="view-actions">
 						<a class="button secondary" href={`/issues?team=${team.id}`}>Issues</a>
 						<a class="button secondary" href={`/cycles?team=${team.id}`}>Cycles</a>

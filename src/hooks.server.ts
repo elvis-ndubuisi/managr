@@ -10,7 +10,7 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	if (session && isApprovedMember(session.user, approvedEmails)) {
 		event.locals.session = session.session;
 		event.locals.user = session.user;
-	}
+	} else if (session) event.locals.accessRevoked = true;
 
 	return svelteKitHandler({ event, resolve, auth, building });
 };

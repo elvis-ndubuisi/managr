@@ -23,7 +23,10 @@
 <svelte:head><title>{data.initiative.title} · Roadmap · Managr</title></svelte:head>
 <header class="view-header">
 	<div class="detail-crumb"><a href="/roadmap">Roadmap</a><span>›</span><span>{data.initiative.title}</span></div>
-	<button class="button secondary" onclick={() => dialog.showModal()}>Edit initiative</button>
+	<div class="view-actions">
+		<a class="button secondary" href={`/updates/initiative/${data.initiative.id}`}>Updates</a>
+		<button class="button secondary" onclick={() => dialog.showModal()}>Edit initiative</button>
+	</div>
 </header>
 <div class="workspace-content planning-content">
 	<div class="initiative-summary">

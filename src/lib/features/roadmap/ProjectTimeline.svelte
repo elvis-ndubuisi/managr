@@ -1,6 +1,6 @@
 <script lang="ts">
-	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronLeft from '#lib/components/icons/ChevronLeft.svelte';
+	import ChevronRight from '#lib/components/icons/ChevronRight.svelte';
 	import Progress from '#lib/features/projects/Progress.svelte';
 	import { targetDateLabel } from '#lib/features/projects/progress.ts';
 	import { projectStatusLabels, type ProjectStatus } from '#lib/features/projects/planning.ts';

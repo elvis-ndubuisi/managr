@@ -24,6 +24,8 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
 WORKDIR /app
 COPY --from=build /app/build ./build
 COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/node_modules/ws ./node_modules/ws
+COPY server.js ./server.js
 USER node
 EXPOSE 8080
-CMD ["node", "build"]
+CMD ["node", "server.js"]

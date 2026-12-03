@@ -35,6 +35,7 @@
 		<a href="/projects">Projects</a><ChevronRight size={13} aria-hidden="true" /><span>{data.project.title}</span>
 	</div>
 	<div class="view-actions">
+		<a class="button secondary" href={`/updates/project/${data.project.id}`}>Updates and documents</a>
 		<button class="button secondary" onclick={() => commands.create()}>New issue</button>
 		<button class="button secondary quiet-action" onclick={() => openEditor('project')}>Edit project</button>
 		<button class="button secondary" onclick={() => openEditor('milestone')}><Plus size={15} aria-hidden="true" /> New milestone</button>

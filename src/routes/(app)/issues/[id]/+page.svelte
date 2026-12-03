@@ -112,6 +112,7 @@
 			}
 		});
 	}
+	const prStates = { open: 'Open', in_review: 'In review', closed: 'Closed', merged: 'Merged' };
 	let archiveDialog: HTMLDialogElement;
 </script>
 
@@ -188,6 +189,23 @@
 			<div class="issue-body issue-sections">
 				{#key data.issue.id}
 					<IssueRelations relations={data.relations} {addSubIssue} />
+					{#if data.sources.length}
+						<section class="surface">
+							<h2>Requests</h2>
+							{#each data.sources as source (source.id)}
+								<p><a href={'/requests/' + source.id}>{source.title}</a>{#if source.sourceUrl} · <a href={source.sourceUrl} target="_blank" rel="noreferrer">Open source</a>{/if}</p>
+								{#if source.reason}<p class="workflow-text">{source.reason}</p>{/if}
+							{/each}
+						</section>
+					{/if}
+					{#if data.pullRequests.length}
+						<section class="surface">
+							<h2>Pull requests</h2>
+							{#each data.pullRequests as pull (pull.id)}
+								<p><a href={pull.url} target="_blank" rel="noreferrer">{pull.repository} #{pull.number}</a> · {prStates[pull.state]}</p>
+							{/each}
+						</section>
+					{/if}
 					<IssueThread comments={data.comments} activity={data.activity} />
 				{/key}
 			</div>

@@ -1,6 +1,6 @@
 <script lang="ts">
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
+	import ChevronDown from '#lib/components/icons/ChevronDown.svelte';
+	import ArrowUpRight from '#lib/components/icons/ArrowUpRight.svelte';
 	import { onMount } from 'svelte';
 	import type { getIssue, IssueChoices } from '#lib/server/issues.ts';
 	import { issuePriorities, issueStatuses, priorityLabels, statusLabels } from './issue';

@@ -6,6 +6,7 @@
       "name": "managr",
       "dependencies": {
         "@lucide/svelte": "^1.86.0",
+        "ws": "8.23.1",
       },
       "devDependencies": {
         "@mdsvex/plugin-anchors": "^0.1.0",

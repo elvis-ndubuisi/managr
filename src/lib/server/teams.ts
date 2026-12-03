@@ -3,7 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { WORKSPACE_ADMIN_EMAILS } from '$app/env/private';
 import { approvedEmails } from './auth';
-import { db } from './db';
+import { db, type DatabaseReader } from './db';
 import { teamMemberships, teams } from './db/schema';
 import { InvalidInput, parseForm, parseInput } from './form-input';
 import { isApprovedMember, parseApprovedEmails } from './member-access';
@@ -22,8 +22,8 @@ export function requireWorkspaceAdmin(member: Parameters<typeof isWorkspaceAdmin
 	if (!isWorkspaceAdmin(member)) error(403, 'Only workspace admins can manage team settings.');
 }
 
-export function listTeams(workspaceId: string) {
-	return db.select({ id: teams.id, name: teams.name, slug: teams.slug, isDefault: teams.isDefault })
+export function listTeams(workspaceId: string, reader: DatabaseReader = db) {
+	return reader.select({ id: teams.id, name: teams.name, slug: teams.slug, isDefault: teams.isDefault })
 		.from(teams).where(eq(teams.workspaceId, workspaceId)).orderBy(asc(teams.name));
 }
 

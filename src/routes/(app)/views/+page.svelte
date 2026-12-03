@@ -6,7 +6,7 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FormFeedback from '#lib/components/FormFeedback.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
-	import { issueViewHref } from '#lib/features/issues/issue-view.ts';
+	import { savedViewHref } from '#lib/features/issues/issue-view.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -20,14 +20,15 @@
 		<ul class="saved-view-page">
 			{#each data.views as view (view.id)}
 				<li>
-					<a href={issueViewHref(view.view, view.filters)}>
+					<a href={savedViewHref(view.id)}>
 						{#if view.view === 'board'}<Columns3 size={16} aria-hidden="true" />{:else}<List size={16} aria-hidden="true" />{/if}
 						{view.title}
 					</a>
-					<form method="POST" action="?/remove" use:enhance>
+					<span class="tag">{view.visibility}</span>
+					{#if view.ownerId === data.memberId || data.canAdmin}<form method="POST" action="?/remove" use:enhance>
 						<input type="hidden" name="id" value={view.id} />
 						<IconButton type="submit" label={`Delete saved view ${view.title}`}><Trash2 size={16} aria-hidden="true" /></IconButton>
-					</form>
+					</form>{/if}
 				</li>
 			{/each}
 		</ul>

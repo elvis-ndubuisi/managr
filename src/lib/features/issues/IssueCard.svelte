@@ -4,11 +4,12 @@
 	import type { Snippet } from 'svelte';
 	import type { IssueSummary } from '#lib/server/issues.ts';
 	import { issueKey, priorityLabels } from './issue';
-	let { issue, statusSelect, onpreview }: { issue: IssueSummary; statusSelect: Snippet<[IssueSummary]>; onpreview?: () => void } = $props();
+	let { issue, statusSelect, selection, onpreview }: { issue: IssueSummary; statusSelect: Snippet<[IssueSummary]>; selection?: Snippet<[IssueSummary]>; onpreview?: () => void } = $props();
 </script>
 
 <div class="board-card-content">
 	<div class="board-card-top">
+		{@render selection?.(issue)}
 		<span class="issue-key">{issueKey(issue)}</span>
 		<span class="assignee" title={issue.assigneeName ?? 'Unassigned'}>
 			<MemberAvatar name={issue.assigneeName} />
@@ -21,7 +22,7 @@
 			{@render statusSelect(issue)}
 		</span>
 		{#if onpreview}<button class="preview-link board-card-title" onclick={onpreview}>{issue.title}</button>
-		{:else}<a href={`/issues/${issue.id}`} class="board-card-title">{issue.title}</a>{/if}
+		{:else}<a data-issue-link href={`/issues/${issue.id}`} class="board-card-title">{issue.title}</a>{/if}
 	</div>
 	{#if issue.projectTitle || issue.labels.length || issue.priority !== 'none'}
 		<div class="tag-list">

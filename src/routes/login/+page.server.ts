@@ -2,9 +2,11 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { auth, googleConfigured } from '#lib/server/auth.ts';
 
-export const load: PageServerLoad = ({ locals, url }) => {
+export const load: PageServerLoad = ({ cookies, locals, url }) => {
 	if (locals.user) redirect(303, '/issues');
-	return { googleConfigured, signInFailed: url.searchParams.get('failed') === '1' };
+	const signedOut = cookies.get('managr-signed-out') === '1';
+	if (signedOut) cookies.delete('managr-signed-out', { path: '/' });
+	return { signedOut, googleConfigured, signInFailed: url.searchParams.get('failed') === '1' };
 };
 
 export const actions: Actions = {

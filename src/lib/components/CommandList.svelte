@@ -1,6 +1,6 @@
 <script lang="ts">
-	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
-	import Search from '@lucide/svelte/icons/search';
+	import ArrowUpRight from '#lib/components/icons/ArrowUpRight.svelte';
+	import Search1 from '#lib/components/icons/Search1.svelte';
 	import EmptyState from './EmptyState.svelte';
 	let { onselect }: { onselect: (name: string) => void } = $props();
 	const commands = [
@@ -34,7 +34,7 @@
 
 <div class="command-list">
 	<div class="command-search">
-		<Search size={17} aria-hidden="true" />
+		<Search1 size={17} aria-hidden="true" />
 		<input type="search" bind:this={input} bind:value={query} aria-label="Find a command" placeholder="Find a command…" onkeydown={keyboard} />
 	</div>
 	<div class="command-results" bind:this={results}>

@@ -1,0 +1,1 @@
+ALTER TABLE "provider_deliveries" ADD COLUMN "provider_reference" text;

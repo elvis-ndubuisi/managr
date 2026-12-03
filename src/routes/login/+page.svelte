@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { clearOfflineState } from '#lib/features/sync/local.ts';
 	import FormFeedback from '#lib/components/FormFeedback.svelte';
 	import SignInPanel from '#lib/components/SignInPanel.svelte';
 	import type { PageProps } from './$types';
 	let { data, form }: PageProps = $props();
+	onMount(() => { if (data.signedOut) void clearOfflineState().catch(() => {}); });
 </script>
 
 <svelte:head><title>Sign in · Managr</title></svelte:head>

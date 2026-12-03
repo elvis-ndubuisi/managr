@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Tag from '@lucide/svelte/icons/tag';
-	import Timer from '@lucide/svelte/icons/timer';
+	import Label from '#lib/components/icons/Label.svelte';
+	import ClockOutline from '#lib/components/icons/ClockOutline.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
 	import type { IssueChoices } from '#lib/server/issues.ts';
 	import { issuePriorities, issueStatuses, priorityLabels, statusLabels } from './issue';
@@ -79,7 +79,7 @@
 				{#each choices.members as member (member.id)}<option value={member.id}>{member.name}</option>{/each}
 			</select>
 		</div>
-		<label class="composer-labels"><span class:visually-hidden={compact}>Labels</span>{#if compact}<Tag size={13} aria-hidden="true" />{/if}<input name={prefix + 'labels'} bind:value={draft.labels} placeholder={compact ? 'Labels' : 'bug, onboarding'} maxlength="320" /></label>
+		<label class="composer-labels"><span class:visually-hidden={compact}>Labels</span>{#if compact}<Label size={13} aria-hidden="true" />{/if}<input name={prefix + 'labels'} bind:value={draft.labels} placeholder={compact ? 'Labels' : 'bug, onboarding'} maxlength="320" /></label>
 		<div>
 			<label class:visually-hidden={compact} for={fieldId + '-project'}>Project</label>
 			<select id={fieldId + '-project'} name={prefix + 'projectId'} bind:value={draft.projectId} onchange={() => (draft.milestoneId = '')}>
@@ -102,6 +102,6 @@
 				{#if activeCycle}<option value={activeCycle.id}>Cycle {activeCycle.number}</option>{/if}
 			</select>
 		</div>
-		<label class="composer-estimate"><span class:visually-hidden={compact}>Estimate (points)</span>{#if compact}<Timer size={13} aria-hidden="true" />{/if}<input name={prefix + 'estimate'} type="number" placeholder="Estimate" value={draft.estimate} oninput={(event) => { draft.estimate = event.currentTarget.value; }} min="1" max="100" step="1" /></label>
+		<label class="composer-estimate"><span class:visually-hidden={compact}>Estimate (points)</span>{#if compact}<ClockOutline size={13} aria-hidden="true" />{/if}<input name={prefix + 'estimate'} type="number" placeholder="Estimate" value={draft.estimate} oninput={(event) => { draft.estimate = event.currentTarget.value; }} min="1" max="100" step="1" /></label>
 	</div>
 </div>

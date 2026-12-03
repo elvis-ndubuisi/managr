@@ -1,7 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { asc, eq } from 'drizzle-orm';
 import { approvedEmails } from './auth';
-import { db } from './db';
+import { db, type DatabaseReader } from './db';
 import { user, workspaces } from './db/schema';
 import { isApprovedMember } from './member-access';
 
@@ -17,8 +17,8 @@ export async function findWorkspace() {
 	return workspace;
 }
 
-export async function availableMembers() {
-	const members = await db.select({
+export async function availableMembers(reader: DatabaseReader = db) {
+	const members = await reader.select({
 		id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified
 	}).from(user).orderBy(asc(user.name));
 	return members.filter((member) => isApprovedMember(member, approvedEmails)).map(({ id, name }) => ({ id, name }));
