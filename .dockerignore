@@ -1,0 +1,6 @@
+.git
+.env*
+.svelte-kit
+ai
+build
+node_modules
