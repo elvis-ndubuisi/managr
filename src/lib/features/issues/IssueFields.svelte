@@ -1,78 +1,107 @@
 <script lang="ts">
-	import { issuePriorities, issueStatuses, priorityLabels, statusLabels } from './issue';
-	import type { IssueChoices, getIssue } from '#lib/server/issues.ts';
+	import Tag from '@lucide/svelte/icons/tag';
+	import Timer from '@lucide/svelte/icons/timer';
 	import Markdown from '#lib/components/Markdown.svelte';
-	import { untrack } from 'svelte';
+	import type { IssueChoices } from '#lib/server/issues.ts';
+	import { issuePriorities, issueStatuses, priorityLabels, statusLabels } from './issue';
+	import type { IssueDraft } from './issue-draft';
+	import StatusMark from './StatusMark.svelte';
 
-	type Issue = NonNullable<Awaited<ReturnType<typeof getIssue>>>;
-	let { issue, choices }: { issue?: Issue; choices: IssueChoices } = $props();
+	let {
+		draft = $bindable(), choices, prefix = '', compact = false, allowTeam = false,
+		formerAssignee, formerCycle
+	}: {
+		draft: IssueDraft;
+		choices: IssueChoices;
+		prefix?: string;
+		compact?: boolean;
+		allowTeam?: boolean;
+		formerAssignee?: string | null;
+		formerCycle?: number | null;
+	} = $props();
 	const fieldId = $props.id();
-	const initial = untrack(() => issue);
-	let title = $state(initial?.title ?? '');
-	let projectId = $state(initial?.projectId ?? '');
-	let milestoneId = $state(initial?.milestoneId ?? '');
-	let description = $state(initial?.description ?? '');
-	let statusValue = $state(initial?.status ?? 'backlog');
-	let priorityValue = $state(initial?.priority ?? 'none');
-	let assigneeId = $state(initial?.assigneeId ?? '');
-	let labels = $state(initial?.labels.join(', ') ?? '');
-	let estimate = $state(initial?.estimate ?? undefined);
-	let cycleId = $state(initial?.cycleId ?? '');
 	let preview = $state(false);
+	let teamId = $derived(draft.teamId || choices.teams.find(({ isDefault }) => isDefault)?.id || '');
+	let teamProjects = $derived(choices.projects.filter((project) => project.teamIds.includes(teamId)));
+	let activeCycle = $derived(choices.activeCycles.find((cycle) => cycle.teamId === teamId));
+
+	function selectTeam(value: string) {
+		draft.teamId = value;
+		draft.cycleId = '';
+		if (draft.projectId && !choices.projects.some((project) => project.id === draft.projectId && project.teamIds.includes(value))) {
+			draft.projectId = '';
+			draft.milestoneId = '';
+		}
+	}
 </script>
 
-<label>Title <input name="title" bind:value={title} required maxlength="160" placeholder="Give this issue a title" /></label>
-<div class="rich-field">
-	<div class="field-heading">
-		<label for={`${fieldId}-description`}>Description</label>
-		<button type="button" class="text-button" aria-pressed={preview} onclick={() => (preview = !preview)}>{preview ? 'Edit description' : 'Preview'}</button>
+<div class="issue-fields" class:compact>
+	<label class="composer-title">
+		<span class:visually-hidden={compact}>Title</span>
+		<input name={prefix + 'title'} bind:value={draft.title} required maxlength="160" placeholder="Issue title" />
+	</label>
+	<div class="rich-field">
+		<div class="field-heading">
+			<label class:visually-hidden={compact} for={fieldId + '-description'}>Description</label>
+			<button type="button" class="text-button" aria-pressed={preview} onclick={() => (preview = !preview)}>{preview ? 'Edit description' : 'Preview'}</button>
+		</div>
+		<textarea id={fieldId + '-description'} name={prefix + 'description'} bind:value={draft.description} rows={compact ? 3 : 4} maxlength="20000" hidden={preview} placeholder="Add a description…"></textarea>
+		{#if preview}<div class="markdown-preview"><Markdown text={draft.description || 'No description.'} /></div>{/if}
 	</div>
-	<textarea id={`${fieldId}-description`} name="description" bind:value={description} rows="6" maxlength="20000" hidden={preview} placeholder="Add context or acceptance criteria. Markdown supported."></textarea>
-	{#if preview}<div class="markdown-preview"><Markdown text={description || 'No description.'} /></div>{/if}
-</div>
-<div class="field-grid">
-	<div>
-		<label for={`${fieldId}-status`}>Status</label>
-		<select id={`${fieldId}-status`} name="status" bind:value={statusValue}>
-			{#each issueStatuses as status}<option value={status}>{statusLabels[status]}</option>{/each}
-		</select>
-	</div>
-	<div>
-		<label for={`${fieldId}-priority`}>Priority</label>
-		<select id={`${fieldId}-priority`} name="priority" bind:value={priorityValue}>
-			{#each issuePriorities as priority}<option value={priority}>{priorityLabels[priority]}</option>{/each}
-		</select>
-	</div>
-	<div>
-		<label for={`${fieldId}-assignee`}>Assignee</label>
-		<select id={`${fieldId}-assignee`} name="assigneeId" bind:value={assigneeId}>
-			<option value="">Unassigned</option>
-			{#if issue?.assigneeId && !choices.members.some(({ id }) => id === issue.assigneeId)}<option value={issue.assigneeId}>{issue.assigneeName ?? 'Former member'}</option>{/if}
-			{#each choices.members as member (member.id)}<option value={member.id}>{member.name}</option>{/each}
-		</select>
-	</div>
-	<label>Labels <input name="labels" bind:value={labels} placeholder="bug, onboarding" maxlength="320" /></label>
-	<label>Estimate (points) <input name="estimate" type="number" bind:value={estimate} min="1" max="100" step="1" /></label>
-	<div>
-		<label for={`${fieldId}-cycle`}>Cycle</label>
-		<select id={`${fieldId}-cycle`} name="cycleId" bind:value={cycleId}>
-			<option value="">No cycle</option>
-			{#if issue?.cycleId && issue.cycleId !== choices.activeCycle?.id}<option value={issue.cycleId}>Cycle {issue.cycleNumber} (closed)</option>{/if}
-			{#if choices.activeCycle}<option value={choices.activeCycle.id}>Cycle {choices.activeCycle.number}</option>{/if}
-		</select>
-	</div>
-	<div>
-		<label for={`${fieldId}-project`}>Project</label>
-		<select id={`${fieldId}-project`} name="projectId" bind:value={projectId} onchange={() => (milestoneId = '')}>
-			<option value="">No project</option>
-			{#each choices.projects as project (project.id)}<option value={project.id}>{project.title}</option>{/each}
-		</select>
-	</div>
-	<div>
-		<label for={`${fieldId}-milestone`}>Milestone</label>
-		<select id={`${fieldId}-milestone`} name="milestoneId" bind:value={milestoneId} disabled={!projectId}>
-			<option value="">No milestone</option>
-			{#each choices.milestones.filter((milestone) => milestone.projectId === projectId) as milestone (milestone.id)}<option value={milestone.id}>{milestone.title}</option>{/each}
-		</select>
+	<div class="field-grid composer-properties">
+		{#if allowTeam}
+			<div>
+				<label class:visually-hidden={compact} for={fieldId + '-team'}>Team</label>
+				<select id={fieldId + '-team'} name={prefix + 'teamId'} value={teamId} onchange={(event) => selectTeam(event.currentTarget.value)} required>
+					{#each choices.teams as team (team.id)}<option value={team.id}>{team.name}</option>{/each}
+				</select>
+			</div>
+		{/if}
+		<div>
+			<label class:visually-hidden={compact} for={fieldId + '-status'}>Status</label>
+			<span class="property-choice"><StatusMark status={draft.status} />
+				<select id={fieldId + '-status'} name={prefix + 'status'} bind:value={draft.status}>
+					{#each issueStatuses as status}<option value={status}>{statusLabels[status]}</option>{/each}
+				</select>
+			</span>
+		</div>
+		<div>
+			<label class:visually-hidden={compact} for={fieldId + '-priority'}>Priority</label>
+			<select id={fieldId + '-priority'} name={prefix + 'priority'} bind:value={draft.priority}>
+				{#each issuePriorities as priority}<option value={priority}>{compact && priority === 'none' ? 'Priority' : priorityLabels[priority]}</option>{/each}
+			</select>
+		</div>
+		<div>
+			<label class:visually-hidden={compact} for={fieldId + '-assignee'}>Assignee</label>
+			<select id={fieldId + '-assignee'} name={prefix + 'assigneeId'} bind:value={draft.assigneeId}>
+				<option value="">{compact ? 'Assignee' : 'Unassigned'}</option>
+				{#if draft.assigneeId && !choices.members.some(({ id }) => id === draft.assigneeId)}<option value={draft.assigneeId}>{formerAssignee ?? 'Former member'}</option>{/if}
+				{#each choices.members as member (member.id)}<option value={member.id}>{member.name}</option>{/each}
+			</select>
+		</div>
+		<label class="composer-labels"><span class:visually-hidden={compact}>Labels</span>{#if compact}<Tag size={13} aria-hidden="true" />{/if}<input name={prefix + 'labels'} bind:value={draft.labels} placeholder={compact ? 'Labels' : 'bug, onboarding'} maxlength="320" /></label>
+		<div>
+			<label class:visually-hidden={compact} for={fieldId + '-project'}>Project</label>
+			<select id={fieldId + '-project'} name={prefix + 'projectId'} bind:value={draft.projectId} onchange={() => (draft.milestoneId = '')}>
+				<option value="">{compact ? 'Project' : 'No project'}</option>
+				{#each teamProjects as project (project.id)}<option value={project.id}>{project.title}</option>{/each}
+			</select>
+		</div>
+		<div>
+			<label class:visually-hidden={compact} for={fieldId + '-milestone'}>Milestone</label>
+			<select id={fieldId + '-milestone'} name={prefix + 'milestoneId'} bind:value={draft.milestoneId} disabled={!draft.projectId}>
+				<option value="">{compact ? 'Milestone' : 'No milestone'}</option>
+				{#each choices.milestones.filter((milestone) => milestone.projectId === draft.projectId) as milestone (milestone.id)}<option value={milestone.id}>{milestone.title}</option>{/each}
+			</select>
+		</div>
+		<div>
+			<label class:visually-hidden={compact} for={fieldId + '-cycle'}>Cycle</label>
+			<select id={fieldId + '-cycle'} name={prefix + 'cycleId'} bind:value={draft.cycleId}>
+				<option value="">{compact ? 'Cycle' : 'No cycle'}</option>
+				{#if draft.cycleId && draft.cycleId !== activeCycle?.id}<option value={draft.cycleId}>Cycle {formerCycle ?? ''} (closed)</option>{/if}
+				{#if activeCycle}<option value={activeCycle.id}>Cycle {activeCycle.number}</option>{/if}
+			</select>
+		</div>
+		<label class="composer-estimate"><span class:visually-hidden={compact}>Estimate (points)</span>{#if compact}<Timer size={13} aria-hidden="true" />{/if}<input name={prefix + 'estimate'} type="number" placeholder="Estimate" value={draft.estimate} oninput={(event) => { draft.estimate = event.currentTarget.value; }} min="1" max="100" step="1" /></label>
 	</div>
 </div>

@@ -1,7 +1,10 @@
 <script lang="ts">
-	let { id, title, closeLabel, onclose }: { id: string; title: string; closeLabel: string; onclose: () => void } = $props();
+	import X from '@lucide/svelte/icons/x';
+	import type { Snippet } from 'svelte';
+	import IconButton from './IconButton.svelte';
+	let { id, title, closeLabel, onclose, actions }: { id: string; title: string; closeLabel: string; onclose: () => void; actions?: Snippet } = $props();
 </script>
 <div class="modal-header">
 	<h2 {id}>{title}</h2>
-	<button class="close-button" type="button" aria-label={closeLabel} onclick={onclose}>×</button>
+	<div class="view-actions">{@render actions?.()}<IconButton label={closeLabel} onclick={onclose}><X size={17} aria-hidden="true" /></IconButton></div>
 </div>

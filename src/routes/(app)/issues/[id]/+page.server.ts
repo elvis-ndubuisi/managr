@@ -1,10 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { requireWorkspace } from '#lib/server/workspace.ts';
-import { archiveIssue, getIssue, issueChoices, updateIssue } from '#lib/server/issues.ts';
-import { readIssueInput } from '#lib/server/issue-input.ts';
+import { archiveIssue, getIssue, issueChoices, transferIssue, updateIssue } from '#lib/server/issues.ts';
+import { readIssueInput, readIssueProperty } from '#lib/server/issue-input.ts';
 import { issueFailure, issueVersion } from '#lib/server/issue-actions.ts';
-import { isUuid } from '#lib/server/form-input.ts';
+import { z } from 'zod';
+import { teamIdSchema } from '#lib/server/teams.ts';
+import { isUuid, parseForm } from '#lib/server/form-input.ts';
 import { addComment, getIssueThread, readComment } from '#lib/server/issue-thread.ts';
 import { addRelation, issueRelationsPage, removeRelation } from '#lib/server/issue-relations.ts';
 
@@ -18,7 +20,33 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	return { issue, choices, relations, ...thread };
 };
 
+const transferInput = z.object({ teamId: teamIdSchema, detachProject: z.enum(['true', 'false']).transform((value) => value === 'true') });
+
 export const actions: Actions = {
+	transfer: async ({ locals, params, request }) => {
+		const { workspace, member } = await requireWorkspace(locals);
+		if (!isUuid(params.id)) error(404, 'Issue not found.');
+		try {
+			const form = await request.formData();
+			const { teamId, detachProject } = parseForm(transferInput, form);
+			if (!await transferIssue(workspace.id, member.id, params.id, issueVersion(form), teamId, detachProject)) {
+				return fail(404, { message: 'This issue is no longer available.' });
+			}
+			return { saved: true };
+		} catch (failure) { return issueFailure(failure); }
+	},
+	property: async ({ locals, params, request }) => {
+		const { workspace, member } = await requireWorkspace(locals);
+		if (!isUuid(params.id)) error(404, 'Issue not found.');
+		try {
+			const form = await request.formData();
+			const updated = await updateIssue(workspace.id, member.id, params.id, issueVersion(form), readIssueProperty(form));
+			if (!updated) return fail(404, { message: 'This issue is no longer available.' });
+			return { saved: true };
+		} catch (error) {
+			return issueFailure(error);
+		}
+	},
 	update: async ({ locals, params, request }) => {
 		const { workspace, member } = await requireWorkspace(locals);
 		if (!isUuid(params.id)) error(404, 'Issue not found.');

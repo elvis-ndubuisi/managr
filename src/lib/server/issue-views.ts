@@ -1,7 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { issuePriorities, issueStatuses } from '#lib/features/issues/issue.ts';
-import type { IssueFilters, IssueView } from '#lib/features/issues/issue-view.ts';
+import { issueScopes, type IssueFilters, type IssueView } from '#lib/features/issues/issue-view.ts';
 import { db } from './db';
 import { issueViews } from './db/schema';
 import { field, parseInput, uuidSchema } from './form-input';
@@ -10,6 +10,8 @@ const viewSchema = z.enum(['list', 'board']).catch('list');
 const viewNameError = 'Enter a view name between 1 and 80 characters.';
 const viewNameSchema = z.string().min(1, viewNameError).max(80, viewNameError);
 const filterSchema = z.object({
+	scope: z.enum(issueScopes).optional().catch(undefined),
+	team: uuidSchema.optional().catch(undefined),
 	status: z.enum(issueStatuses).optional().catch(undefined),
 	priority: z.enum(issuePriorities).optional().catch(undefined),
 	project: uuidSchema.optional().catch(undefined),

@@ -12,37 +12,42 @@ export async function lockCycleSchedule(transaction: Transaction, workspaceId: s
 	await transaction.execute(sql`select pg_advisory_xact_lock(hashtextextended(${workspaceId}, 2))`);
 }
 
-export async function validateCycleAssignment(transaction: Transaction, workspaceId: string, cycleId: string | null | undefined) {
+export async function validateCycleAssignment(transaction: Transaction, workspaceId: string, teamId: string, cycleId: string | null | undefined) {
 	if (!cycleId) return;
-	const [cycle] = await transaction.select({ id: cycles.id }).from(cycles).where(and(eq(cycles.workspaceId, workspaceId), eq(cycles.id, cycleId), isNull(cycles.closedAt)));
-	if (!cycle) throw new InvalidInput('Select the active cycle.');
+	const [cycle] = await transaction.select({ id: cycles.id }).from(cycles).where(and(eq(cycles.workspaceId, workspaceId), eq(cycles.teamId, teamId), eq(cycles.id, cycleId), isNull(cycles.closedAt)));
+	if (!cycle) throw new InvalidInput('Select the active cycle for this team.');
 }
 
-export async function configureCycles(workspaceId: string, days: number, now = new Date()) {
+export async function configureCycles(workspaceId: string, teamId: string, days: number, now = new Date()) {
 	const cadenceDays = parseInput(cadenceSchema, days);
 	return db.transaction(async (transaction) => {
 		await lockCycleSchedule(transaction, workspaceId);
-		const [existing] = await transaction.select({ id: cycles.id }).from(cycles).where(eq(cycles.workspaceId, workspaceId)).limit(1);
-		await transaction.insert(cycleSchedules).values({ workspaceId, cadenceDays }).onConflictDoUpdate({ target: cycleSchedules.workspaceId, set: { cadenceDays } });
-		if (!existing) await transaction.insert(cycles).values({ workspaceId, number: 1, startsAt: now, endsAt: new Date(now.getTime() + cadenceDays * dayMs) });
+		const [existing] = await transaction.select({ id: cycles.id }).from(cycles).where(and(eq(cycles.workspaceId, workspaceId), eq(cycles.teamId, teamId))).limit(1);
+		await transaction.insert(cycleSchedules).values({ workspaceId, teamId, cadenceDays }).onConflictDoUpdate({ target: cycleSchedules.teamId, set: { cadenceDays } });
+		if (!existing) await transaction.insert(cycles).values({ workspaceId, teamId, number: 1, startsAt: now, endsAt: new Date(now.getTime() + cadenceDays * dayMs) });
 	});
 }
 
-export async function advanceCycles(workspaceId: string, close?: { cycleId: string; memberId: string }, now = new Date()) {
+export async function advanceCycles(workspaceId: string, teamId: string, close?: { cycleId: string; memberId: string }, now = new Date()) {
 	await db.transaction(async (transaction) => {
 		await lockCycleSchedule(transaction, workspaceId);
-		const [schedule] = await transaction.select().from(cycleSchedules).where(eq(cycleSchedules.workspaceId, workspaceId));
-		let [cycle] = await transaction.select().from(cycles).where(and(eq(cycles.workspaceId, workspaceId), isNull(cycles.closedAt)));
+		if (close) {
+			const [requested] = await transaction.select({ id: cycles.id }).from(cycles)
+				.where(and(eq(cycles.workspaceId, workspaceId), eq(cycles.teamId, teamId), eq(cycles.id, close.cycleId)));
+			if (!requested) throw new InvalidInput('Select a cycle from this team.');
+		}
+		const [schedule] = await transaction.select().from(cycleSchedules).where(and(eq(cycleSchedules.workspaceId, workspaceId), eq(cycleSchedules.teamId, teamId)));
+		let [cycle] = await transaction.select().from(cycles).where(and(eq(cycles.workspaceId, workspaceId), eq(cycles.teamId, teamId), isNull(cycles.closedAt)));
 		if (!schedule || !cycle || (close && close.cycleId !== cycle.id)) return;
 		while (cycle.endsAt <= now || close?.cycleId === cycle.id) {
 			const earlyClose = close?.cycleId === cycle.id && cycle.endsAt > now;
 			const boundary = earlyClose ? new Date(Math.max(now.getTime(), cycle.startsAt.getTime() + 1)) : cycle.endsAt;
 			await transaction.update(cycles).set({ endsAt: boundary, closedAt: boundary }).where(eq(cycles.id, cycle.id));
 			const [next] = await transaction.insert(cycles).values({
-				workspaceId, number: cycle.number + 1, startsAt: boundary, endsAt: new Date(boundary.getTime() + schedule.cadenceDays * dayMs)
+				workspaceId, teamId, number: cycle.number + 1, startsAt: boundary, endsAt: new Date(boundary.getTime() + schedule.cadenceDays * dayMs)
 			}).returning();
 			const carried = await transaction.update(issues).set({ cycleId: next.id, version: sql`${issues.version} + 1`, updatedAt: now })
-				.where(and(eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycle.id), isNull(issues.archivedAt), ne(issues.status, 'done')))
+				.where(and(eq(issues.workspaceId, workspaceId), eq(issues.teamId, teamId), eq(issues.cycleId, cycle.id), isNull(issues.archivedAt), ne(issues.status, 'done')))
 				.returning({ id: issues.id });
 			if (carried.length) {
 				await transaction.insert(issueActivity).values(carried.map(({ id }) => ({
@@ -54,13 +59,20 @@ export async function advanceCycles(workspaceId: string, close?: { cycleId: stri
 	});
 }
 
-export async function cycleOverview(workspaceId: string) {
-	await advanceCycles(workspaceId);
+export async function cycleOverview(workspaceId: string, teamId: string) {
+	await advanceCycles(workspaceId, teamId);
 	const [history, entries, [schedule]] = await Promise.all([
-		db.select().from(cycles).where(eq(cycles.workspaceId, workspaceId)).orderBy(desc(cycles.number)),
+		db.select().from(cycles).where(and(eq(cycles.workspaceId, workspaceId), eq(cycles.teamId, teamId))).orderBy(desc(cycles.number)),
 		db.select({ id: issues.id, number: issues.number, title: issues.title, status: issues.status, cycleId: issues.cycleId }).from(issues)
-			.where(and(eq(issues.workspaceId, workspaceId), isNull(issues.archivedAt))).orderBy(desc(issues.number)),
-		db.select().from(cycleSchedules).where(eq(cycleSchedules.workspaceId, workspaceId))
+			.where(and(eq(issues.workspaceId, workspaceId), eq(issues.teamId, teamId), isNull(issues.archivedAt))).orderBy(desc(issues.number)),
+		db.select().from(cycleSchedules).where(and(eq(cycleSchedules.workspaceId, workspaceId), eq(cycleSchedules.teamId, teamId)))
 	]);
 	return { history, entries, cadenceDays: schedule?.cadenceDays ?? 14 };
+}
+
+
+export async function advanceWorkspaceCycles(workspaceId: string) {
+	const schedules = await db.select({ teamId: cycleSchedules.teamId }).from(cycleSchedules)
+		.where(eq(cycleSchedules.workspaceId, workspaceId));
+	for (const { teamId } of schedules) await advanceCycles(workspaceId, teamId);
 }

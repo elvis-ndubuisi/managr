@@ -25,6 +25,11 @@ export const variables = defineEnvVars({
 		description: 'Comma-separated verified Google email addresses allowed into Managr.',
 		schema: optional
 	},
+	WORKSPACE_ADMIN_EMAILS: {
+		description: 'Approved email addresses allowed to manage team settings.',
+		schema: optional.refine((value) => value.split(/[,\n]/).map((email) => email.trim()).filter(Boolean)
+			.every((email) => z.email().safeParse(email).success), 'Enter comma-separated email addresses.')
+	},
 	CYCLE_JOB_SECRET: {
 		description: 'Optional bearer secret for the scheduled cycle rollover job.',
 		schema: optional

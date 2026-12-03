@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FormFeedback from '#lib/components/FormFeedback.svelte';
 	import SignInPanel from '#lib/components/SignInPanel.svelte';
 	import type { PageProps } from './$types';
 	let { data, form }: PageProps = $props();
@@ -15,7 +16,7 @@
 		{/snippet}
 		{#snippet feedback()}
 		{#if form?.message || data.signInFailed || !data.googleConfigured}
-			<p class="form-error" role="alert">{form?.message ?? (data.signInFailed ? 'Sign-in failed. Use an approved company account or contact the workspace owner.' : 'Google sign-in has not been configured for this environment.')}</p>
+			<FormFeedback message={form?.message ?? (data.signInFailed ? 'Sign-in failed. Use an approved company account or contact the workspace owner.' : 'Google sign-in has not been configured for this environment.')} />
 		{/if}
 		{/snippet}
 	</SignInPanel>

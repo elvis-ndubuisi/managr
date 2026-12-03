@@ -1,28 +1,20 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { requireWorkspace } from '#lib/server/workspace.ts';
-import { createIssue, listIssues, moveIssue } from '#lib/server/issues.ts';
-import { readIssueInput, statusField } from '#lib/server/issue-input.ts';
-import { issueFailure, issueId, issueVersion } from '#lib/server/issue-actions.ts';
+import { listIssues, moveIssue } from '#lib/server/issues.ts';
+import { statusField } from '#lib/server/issue-input.ts';
+import { createIssueAction, issueFailure, issueId, issueVersion } from '#lib/server/issue-actions.ts';
 import { deleteIssueView, issueView, readFilters, savedIssueViews, saveIssueView } from '#lib/server/issue-views.ts';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const { workspace, member } = await requireWorkspace(locals);
 	const filters = readFilters(url.searchParams);
-	const [issues, savedViews] = await Promise.all([listIssues(workspace.id, filters), savedIssueViews(workspace.id, member.id)]);
+	const [issues, savedViews] = await Promise.all([listIssues(workspace.id, member.id, filters), savedIssueViews(workspace.id, member.id)]);
 	return { issues, filters, savedViews, view: issueView(url.searchParams.get('view')) };
 };
 
 export const actions: Actions = {
-	create: async ({ locals, request }) => {
-		const { workspace, member } = await requireWorkspace(locals);
-		try {
-			const id = await createIssue(workspace.id, member.id, readIssueInput(await request.formData()));
-			redirect(303, `/issues/${id}`);
-		} catch (error) {
-			return issueFailure(error);
-		}
-	},
+	create: createIssueAction,
 	status: async ({ locals, request }) => {
 		const { workspace, member } = await requireWorkspace(locals);
 		try {

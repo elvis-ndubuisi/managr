@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { CYCLE_JOB_SECRET } from '$app/env/private';
-import { advanceCycles } from '#lib/server/cycles.ts';
+import { advanceWorkspaceCycles } from '#lib/server/cycles.ts';
 import { findWorkspace } from '#lib/server/workspace.ts';
 import type { RequestHandler } from './$types';
 
@@ -12,6 +12,6 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 	const workspace = await findWorkspace();
 	if (!workspace) return new Response(null, { status: 503 });
-	await advanceCycles(workspace.id);
+	await advanceWorkspaceCycles(workspace.id);
 	return new Response(null, { status: 204 });
 };

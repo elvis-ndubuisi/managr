@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InvalidInput } from './form-input';
-import { readIssueInput } from './issue-input';
+import { readIssueInput, readIssueSubmission, readIssueProperty } from './issue-input';
 
 function issueForm(fields: Record<string, string>) {
 	const form = new FormData();
@@ -23,5 +23,20 @@ describe('issue form validation', () => {
 	it('requires a project when a milestone is supplied', () => {
 		expect(() => readIssueInput(issueForm({ milestoneId: 'abcdef01-abcd-abcd-abcd-abcdef123456' })))
 			.toThrow(new InvalidInput('Select the milestone’s project.'));
+	});
+
+	it('validates each staged child as an issue and identifies a bad child', () => {
+		const form = issueForm({ children: JSON.stringify([
+			{ title: '  Test the composer  ', status: 'todo', priority: 'none' }
+		]) });
+		expect(readIssueSubmission(form).children).toMatchObject([{ title: 'Test the composer', status: 'todo' }]);
+		form.set('children', JSON.stringify([{ title: ' ', status: 'todo', priority: 'none' }]));
+		expect(() => readIssueSubmission(form)).toThrow('Sub-issue 1: Enter a title between 1 and 160 characters.');
+	});
+
+	it('validates an inline change with the same field rules as the composer', () => {
+		expect(readIssueProperty(issueForm({ property: 'labels', value: ' UX, ux ' }))).toEqual({ labels: ['ux'] });
+		expect(() => readIssueProperty(issueForm({ property: 'estimate', value: '0' }))).toThrow('Enter an estimate between 1 and 100 points.');
+		expect(() => readIssueProperty(issueForm({ property: 'version', value: '7' }))).toThrow('Select an editable issue property.');
 	});
 });

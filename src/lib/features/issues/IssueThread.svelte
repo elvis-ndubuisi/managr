@@ -28,7 +28,7 @@
 		};
 	}}>
 		{#if parentId}<input type="hidden" name="parentId" value={parentId} />{/if}
-		<label>{parentId ? 'Write a reply' : 'Write a comment'}<textarea name="body" maxlength="10000" required rows="3"></textarea></label>
+		<label><span class="visually-hidden">{parentId ? 'Write a reply' : 'Write a comment'}</span><textarea name="body" maxlength="10000" placeholder={parentId ? 'Leave a reply…' : 'Leave a comment…'} required rows="2"></textarea></label>
 		<div class="form-actions">
 			{#if parentId}<button class="button secondary" type="button" onclick={() => (replyingTo = null)}>Cancel</button>{/if}
 			<button class="button primary" disabled={posting}>{parentId ? 'Post reply' : 'Post comment'}</button>
@@ -48,20 +48,16 @@
 	{/each}
 {/snippet}
 
-<section class="surface issue-thread" aria-labelledby="comments-heading">
-	<h2 id="comments-heading">Comments</h2>
-	{@render commentList(null, 0)}
-	{@render composer(null)}
-</section>
-
-<section class="surface issue-thread" aria-labelledby="activity-heading">
+<section class="surface issue-thread issue-activity" aria-labelledby="activity-heading">
 	<h2 id="activity-heading">Activity</h2>
 	{#each activity as entry (entry.id)}
-		<article class="comment">
+		<article class="comment activity-entry">
 			<header><strong>{entry.actor ?? 'Managr'}</strong><time datetime={entry.createdAt.toISOString()}>{formatter.format(entry.createdAt)} UTC</time></header>
 			<ul class="change-list">
 				{#each entry.changes as change}<li>{change.field}{#if change.from !== undefined && change.to !== undefined} <span>{change.from} → {change.to}</span>{/if}</li>{/each}
 			</ul>
 		</article>
-	{:else}<p class="muted">No activity yet.</p>{/each}
+	{/each}
+	{@render commentList(null, 0)}
+	{@render composer(null)}
 </section>

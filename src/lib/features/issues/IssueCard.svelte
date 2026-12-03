@@ -1,4 +1,6 @@
 <script lang="ts">
+	import MemberAvatar from '#lib/components/MemberAvatar.svelte';
+	import StatusMark from './StatusMark.svelte';
 	import type { Snippet } from 'svelte';
 	import type { IssueSummary } from '#lib/server/issues.ts';
 	import { issueKey, priorityLabels } from './issue';
@@ -6,9 +8,26 @@
 </script>
 
 <div class="board-card-content">
-	<div class="board-card-top"><span class="issue-key">{issueKey(issue)}</span><span class={`priority ${issue.priority}`}>{issue.priority === 'none' ? '' : priorityLabels[issue.priority]}</span></div>
-	{#if onpreview}<button class="preview-link board-card-title" onclick={onpreview}>{issue.title}</button>
-	{:else}<a href={`/issues/${issue.id}`} class="board-card-title">{issue.title}</a>{/if}
-	{#if issue.projectTitle || issue.labels.length}<div class="tag-list">{#if issue.projectTitle}<span class="tag">{issue.projectTitle}</span>{/if}{#each issue.labels as label}<span class="tag issue-label">{label}</span>{/each}</div>{/if}
-	<div class="board-card-bottom"><span class="assignee">{issue.assigneeName ?? 'Unassigned'}</span>{@render statusSelect(issue)}</div>
+	<div class="board-card-top">
+		<span class="issue-key">{issueKey(issue)}</span>
+		<span class="assignee" title={issue.assigneeName ?? 'Unassigned'}>
+			<MemberAvatar name={issue.assigneeName} />
+			<span class="visually-hidden">{issue.assigneeName ?? 'Unassigned'}</span>
+		</span>
+	</div>
+	<div class="board-card-subject">
+		<span class="status-control" title={`Change status for ${issueKey(issue)}`}>
+			<StatusMark status={issue.status} />
+			{@render statusSelect(issue)}
+		</span>
+		{#if onpreview}<button class="preview-link board-card-title" onclick={onpreview}>{issue.title}</button>
+		{:else}<a href={`/issues/${issue.id}`} class="board-card-title">{issue.title}</a>{/if}
+	</div>
+	{#if issue.projectTitle || issue.labels.length || issue.priority !== 'none'}
+		<div class="tag-list">
+			{#if issue.priority !== 'none'}<span class={`priority ${issue.priority}`}>{priorityLabels[issue.priority]}</span>{/if}
+			{#each issue.labels as label}<span class="tag issue-label">{label}</span>{/each}
+			{#if issue.projectTitle}<span class="tag">{issue.projectTitle}</span>{/if}
+		</div>
+	{/if}
 </div>
